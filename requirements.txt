@@ -1,0 +1,18 @@
+# AILA — Dependências
+ 
+# Servidor web e API
+fastapi==0.115.0
+uvicorn==0.30.6
+ 
+# TTS — voz da AILA
+edge-tts==6.1.12
+ 
+# Monitoramento de pastas
+watchdog==4.0.2
+ 
+# Requisições HTTP
+requests==2.32.3
+ 
+# Variáveis de ambiente
+python-dotenv==1.0.1
+ 
