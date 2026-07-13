@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # AILA — Assistente de Inteligência Local Adaptativa
 
 > Uma IA pessoal estilo JARVIS que roda em qualquer máquina — sem GPU, sem hardware caro — usando o poder da nuvem para processar e sua máquina local para agir.
@@ -233,3 +234,7 @@ Qualquer pessoa com um PC básico e conexão à internet pode ter uma IA que a c
 Desenvolvedor · Rio de Janeiro, Brasil
 
 [GitHub](https://github.com/seu-usuario) · [LinkedIn](https://linkedin.com/in/seu-perfil)
+=======
+# Aila
+Uma inteligência Artificial, em teste para se tornar local futuramente, no momento está sendo adaptada para uma maquina menos potente para evolução de estudo e pesquisas.
+>>>>>>> 8e5cbe4cfde76038f8df94d7dbbd79ca67e37bfb
