@@ -233,7 +233,7 @@ Qualquer pessoa com um PC básico e conexão à internet pode ter uma IA que a c
 **Luan De Almeida Lemos** (Black)
 Desenvolvedor · Rio de Janeiro, Brasil
 
-[GitHub](https://github.com/seu-usuario) · [LinkedIn](https://linkedin.com/in/seu-perfil)
+[GitHub](https://github.com/luanalmeidalemos-arch) · [LinkedIn](https://linkedin.com/in/devluanlemos/)
 =======
 # Aila
 Uma inteligência Artificial, em teste para se tornar local futuramente, no momento está sendo adaptada para uma maquina menos potente para evolução de estudo e pesquisas.
