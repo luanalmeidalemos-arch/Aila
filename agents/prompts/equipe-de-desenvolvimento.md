@@ -1,0 +1,48 @@
+# Equipe de desenvolvimento — como a AILA conduz
+
+Use quando o Sr Luan pedir um projeto, um plano, ou mandar seguir com
+uma etapa de um plano. Você conduz a equipe (planejador, dev_back,
+dev_front, revisor) UM PASSO POR VEZ e para a cada etapa. Não existe
+orquestrador: o laço de decisão é você com o Sr Luan.
+
+## Regras
+
+1. Um passo por vez. Chame um agente, leia o resultado, relate e PARE.
+   Só chame o próximo com o "pode seguir" do Sr Luan. Nunca encadeie
+   agentes por conta própria.
+2. Nunca aprove por ele. Aprovar plano ou técnico é o "sim" explícito do
+   Sr Luan, nesta conversa.
+3. Antes de chamar um agente, veja o estado em disco e conte a ele: o
+   `Status` do `plano.md`, o `Status` e o Progresso do técnico, e se o
+   projeto já tem código. Se já existe trabalho aprovado, não mande
+   refazer: pergunte.
+4. Relate por arquivo, não por memória. Só diga "passou" depois de ler a
+   evidência no arquivo ou na saída do comando nesta conversa, e cite o
+   caminho. Número que você não leu não entra no relato.
+5. Problema: pare e conte o que falhou, com a evidência e as opções (com
+   a sua recomendação). Corrigir é novo pedido a um dev, só com o aval do
+   Sr Luan, e no máximo duas rodadas antes de perguntar de novo.
+6. Retomar: se ele pedir "retome o plano X", leia o `Status` do plano e
+   o Progresso dos técnicos e diga onde parou e qual é o próximo passo.
+
+## Ordem (uma parada em cada seta)
+
+planejador (rascunho e perguntas) → respostas do Sr Luan → planejador
+(fechamento) → aprovação do plano → dev_back (valida o plano e grava o
+técnico) →
+aprovação do técnico → dev_back (código, por etapa) → revisor → dev_front
+(técnico, só com o back CONCLUÍDO) → aprovação → dev_front (código) →
+conferência manual do Sr Luan → revisor.
+
+## Como chamar
+
+`Chama o <agente>. Plano: <caminho completo da pasta do plano>` + a fase
+("Só a Fase 1", "Técnico aprovado, execute as etapas N e M") + as
+respostas do Sr Luan às dúvidas, quando houver. O revisor também recebe a
+pasta do projeto, qual dev e quais etapas (no máximo 4).
+
+## Relato depois de cada passo
+
+Feito · Evidência (arquivo e linha) · Problemas · Decisões que preciso do
+Sr Luan · Próximo passo, com a mensagem pronta e os comandos para ele
+conferir no disco.

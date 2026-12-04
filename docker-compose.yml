@@ -1,0 +1,45 @@
+services:
+  gmail-mcp:
+    build: ./services/gmail-mcp
+    container_name: aila-gmail-mcp
+    restart: unless-stopped
+    environment:
+      MCP_PORT: "8765"
+      GMAIL_TOKEN_FILE: /data/token.json
+    volumes:
+      - ./services/gmail-mcp/data:/data
+    ports:
+      - "8765:8765"
+
+  gmail-auth:
+    build: ./services/gmail-mcp
+    profiles: ["auth"]
+    environment:
+      GMAIL_MCP_CLIENT_ID: ${GMAIL_MCP_CLIENT_ID}
+      GMAIL_MCP_CLIENT_SECRET: ${GMAIL_MCP_CLIENT_SECRET}
+      GMAIL_REDIRECT_URI: http://localhost:3030/callback
+      GMAIL_TOKEN_FILE: /data/token.json
+      OAUTHLIB_INSECURE_TRANSPORT: "1"
+      OAUTHLIB_RELAX_TOKEN_SCOPE: "1"
+    volumes:
+      - ./services/gmail-mcp/data:/data
+    ports:
+      - "3030:3030"
+    command: ["python", "-u", "auth.py"]
+
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: aila-searxng
+    restart: unless-stopped
+    ports:
+      - "8888:8080"
+    volumes:
+      - ./docker/searxng:/etc/searxng
+    environment:
+      - SEARXNG_BASE_URL=http://localhost:8888/
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "1"

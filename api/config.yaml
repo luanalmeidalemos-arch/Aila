@@ -1,0 +1,11 @@
+# Configurações da API AILA
+porta: 8000
+
+
+
+
+# Painel de Projetos — pasta onde nascem os projetos NOVOS
+projetos_raiz: C:\Users\Black\Documents\aila-agente\Projetos
+
+
+

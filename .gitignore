@@ -1,0 +1,89 @@
+# ─────────────────────────────────────────────────────────
+# AILA — o que não entra no Git
+# ─────────────────────────────────────────────────────────
+
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+venv/
+.venv/
+
+# Credenciais — por nome, em qualquer pasta (pega cópias e backups também)
+token.json
+token.json*
+*oauth*.json
+credentials*.json
+client_secret*.json
+service_account*.json
+.gmail_mcp_oauth.json
+services/gmail-mcp/data/token.json
+
+# SearXNG: o settings.yml local carrega secret_key real.
+# Versionar apenas o modelo com placeholder.
+docker/searxng/settings.yml
+!docker/searxng/settings.yml.example
+
+# Vault Obsidian (memória longa — versionar só via backup)
+segundo_cerebro/
+
+# Áudio e gravações de voz (privado e pesado)
+audio/
+*.mp3
+*.wav
+*.m4a
+*.ogg
+*.flac
+
+# Modelos e binários pesados (centenas de MB)
+models/
+*.onnx
+*.pt
+*.pth
+*.safetensors
+
+# Runtime, logs e caches gerados
+logs/
+*.log
+__pycache__/
+*.pyc
+*.pyo
+.playwright-mcp/
+backups_config/
+graphify-out/
+cache/*
+!cache/README.md
+
+# Histórico de conversas (privado) — inclui subpastas de backup
+memory/history*.json
+memory/backups_history/
+memory/ultimo_sync.txt
+memory/inventario_arquivos.json
+
+# Sandbox (lixo de teste, pode conter env.txt com variáveis)
+sandbox/*
+!sandbox/README.md
+
+# Arquivos temporários e de sistema
+*.zip
+*.tmp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Arvore de projetos pessoais (versionar cada um separado, se necessario)
+Projetos/
+
+# Experimentos locais (com .env proprio)
+experiments/
+
+# Backups de edicao e restos de merge
+*.bak
+*.bak_*
+*.orig
+*.rej
+
+# Ferramentas de editor e teste
+.pytest_cache/
+.vscode/
+.idea/

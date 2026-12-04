@@ -1,0 +1,12 @@
+venv/
+.venv/
+__pycache__/
+.pytest_cache/
+sandbox/
+logs/
+.env
+memory/
+segundo_cerebro/
+backups_config/
+.playwright-mcp/
+graphify-out/
