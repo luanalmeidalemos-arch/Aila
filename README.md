@@ -45,6 +45,7 @@ Três pilares:
 <br>
 <img src="docs/assets/terminal.png" alt="Terminal" width="85%"><br>
 <sub><b>Terminal</b> — o mesmo loop agêntico, sem navegador</sub>
+<br>
 
 </div>
 
@@ -54,6 +55,7 @@ Três pilares:
 
 <img src="docs/assets/rota-briefing.png" alt="Rota de briefing" width="85%"><br>
 <sub><b>Briefing</b> — o que a AILA precisa ter à mão</sub>
+<br>
 <br>
 <img src="docs/assets/rota-projetos.png" alt="Rota de projetos" width="85%"><br>
 <sub><b>Projetos</b> — seus projetos salvos</sub>
