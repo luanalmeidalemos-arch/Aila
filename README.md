@@ -37,6 +37,7 @@ Três pilares:
 <br>
 <img src="docs/assets/chat-texto.png" alt="Chat por texto" width="85%"><br>
 <sub><b>Chat por texto</b> — histórico e chamadas de ferramenta visíveis</sub>
+<br>
 
 <br>
 <img src="docs/assets/chat-voz.png" alt="Chat por voz" width="85%"><br>
