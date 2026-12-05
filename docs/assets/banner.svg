@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="AILA - assistente pessoal com voz, memoria e ferramentas proprias">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A0A0F"/>
+      <stop offset="55%" stop-color="#100E20"/>
+      <stop offset="100%" stop-color="#0A0A0F"/>
+    </linearGradient>
+    <radialGradient id="glowPurple" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7C5CFF" stop-opacity="0.55"/>
+      <stop offset="60%" stop-color="#7C5CFF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#7C5CFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.40"/>
+      <stop offset="60%" stop-color="#22D3EE" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="45%" stop-color="#8B7BFF"/>
+      <stop offset="100%" stop-color="#5EEAD4"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="320" fill="url(#bg)"/>
+  <rect width="1280" height="320" fill="url(#grid)"/>
+  <circle cx="1100" cy="40" r="360" fill="url(#glowPurple)"/>
+  <circle cx="120" cy="300" r="320" fill="url(#glowCyan)"/>
+
+  <g font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="80" y="148" font-size="96" font-weight="700" letter-spacing="14" fill="url(#title)">AILA</text>
+    <rect x="82" y="176" width="72" height="3" rx="1.5" fill="#5EEAD4" fill-opacity="0.85"/>
+    <text x="80" y="219" font-size="23" fill="#E5E7EB" fill-opacity="0.92">
+      Assistente pessoal com voz, memória e ferramentas próprias
+    </text>
+    <text x="80" y="254" font-size="17" fill="#9CA3AF" letter-spacing="1.5">
+      PYTHON 3.12 · FASTAPI + WEBSOCKET · MCP NATIVO · STREAMING DE VOZ
+    </text>
+  </g>
+
+  <g font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <rect x="888" y="120" width="308" height="80" rx="14" fill="#FFFFFF" fill-opacity="0.04" stroke="#FFFFFF" stroke-opacity="0.10"/>
+    <circle cx="916" cy="146" r="5" fill="#5EEAD4"/>
+    <text x="932" y="151" fill="#D1D5DB">loop agêntico</text>
+    <circle cx="916" cy="174" r="5" fill="#A78BFA"/>
+    <text x="932" y="179" fill="#D1D5DB">19 ferramentas · 6 subagentes</text>
+  </g>
+</svg>

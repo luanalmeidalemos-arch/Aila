@@ -1,102 +1,335 @@
-# AILA Agent — Corpo da AILA
+<div align="center">
 
-Assistente pessoal com loop próprio, LLMs e tools de memória, arquivos, automação, casa e voz. Conhecimento de longo prazo em `segundo_cerebro/`.
+<img src="docs/assets/banner.svg" alt="AILA — assistente pessoal com voz, memória e ferramentas próprias" width="100%">
 
-## Módulos
-- **core/** — loop principal, clientes LLM, autorização, parsing, histórico, áudio, TTS, UI e prompts do sistema.
-- **agents/** — agentes especializados + registry + prompts.
-- **tools/** — ferramentas nativas.
-- **api/** — interface web (FastAPI) + frontend `chat/`.
-- **audio/** — captura e processamento de áudio/voz.
-- **memory/** — memória de curto/longo prazo e sincronização.
-- **services/** — serviços auxiliares.
-- **skills/** — habilidades carregadas sob demanda (`SKILL.md`): `padroes-codigos`, `uso-de-ferramentas`, `ambiente-do-projeto`, `obsidian-e-memoria`.
-- **segundo_cerebro/** — vault de notas/conhecimento.
-- **docs/** — documentação adicional; **sandbox/** — área isolada para testes; **util/** — utilitários; **tests/** — testes; **backups_config/** + `backup_segundo_cerebro.bat` — backups.
-- **main.py** — ponto de entrada; **config.py** — configuração; `requirements.txt`, `docker-compose.yml`, `.env`/`.env.example`; scripts `.bat` (iniciar/reiniciar/reset).
-- **Raiz (arquivos adicionais)** — `INTERFACE_README.md`, `inicializacao.md`, `iniciar_aila_interface.bat`, `reiniciar_aila_terminal.bat`, `.playwright-mcp`, `.gitignore`; pastas `cache/` e `logs/` (dados/execução). Internos/não-documentação: `venv/`, `__pycache__/`, `.vscode/`.
+**Assistente pessoal com loop próprio, voz em tempo real e memória de longo prazo.**
+Python 3.12 · FastAPI + WebSocket · MCP nativo · Windows
 
-## Tools nativas (tools/)
-- **memory_tools** — memória de curto/longo prazo.
-- **system_tools** — acesso a sistema, arquivos e processos.
-- **casa_tools** — automação e controle da casa.
-- **documentos_tools** — manipulação de documentos.
-- **execucao_tools** — execução de comandos/ações.
-- **aprovacao_tools** — fluxo de autorização/aprovação.
-- **capacidades_tools** — consulta das próprias capacidades.
-- **self_edit_tools** — autoedições de código/config.
-- **skills_tools** — carregamento e uso de skills.
-- **sync_tools / sync_memoria** — sincronização de memória.
-- **hora_data** — hora e data.
-- **mcp_bridge** — ponte para ferramentas MCP externas.
-- **registry** — registro/descoberta de tools.
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-WebSocket-009688?logo=fastapi&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-nativo-6E56CF)
+![Plataforma](https://img.shields.io/badge/plataforma-Windows-0078D4)
+![Licença](https://img.shields.io/badge/licença-proprietária-lightgrey)
 
-## Agentes especializados (agents/)
-- **casa** (casa_agent.py) — automação residencial.
-- **capacidades** (capacidades_agent.py) — mapeia e mantém o que a AILA sabe fazer.
-- **planejador** — fecha arquitetura, arquivos e ordem de execução antes de codar (planos em `docs/planos/`).
-- **revisor** — auditoria independente de código; só lê e executa, devolve APROVADO ou REPROVADO.
-- **dev_back** — implementa o back-end de um plano fechado, por etapas, com testes.
-- **dev_front** — implementa a tela (HTML/CSS/JS) de um plano fechado, após o back-end concluído.
-- Prompts adicionais em `agents/prompts/`: pesquisador, planilhas, desenvolvedor_fullstack.
+</div>
+
+---
+
+## O que é a AILA
+
+AILA é uma assistente pessoal que roda **na máquina do usuário**, sem depender de um painel na nuvem. Ela conversa por texto no terminal, por voz com streaming no navegador, e tem um **loop agêntico próprio**: entende o pedido, decide quais ferramentas chamar, executa, lê o resultado e continua até concluir — sem precisar de orquestração externa.
+
+Três pilares:
+
+| Pilar | Como funciona |
+|---|---|
+| **Loop agêntico** | Cliente LLM multi-provedor + parser de tool calls + executor com autorização. Cada resposta pode encadear dezenas de chamadas de ferramenta. |
+| **Memória de longo prazo** | Cofre Obsidian em `segundo_cerebro/`, lido e escrito via MCP: pessoas, projetos, curiosidades, registros de conversa. |
+| **Voz** | Transcrição local (Nemotron) no terminal, captura no navegador com conversão para WAV PCM 16 kHz, e TTS com streaming. |
+
+## Telas
+
+<div align="center">
+
+<img src="docs/assets/Inicial.png" alt="Tela inicial" width="49%"><br>
+<sub><b>Tela inicial</b> — porta de entrada em <code>localhost:8000</code></sub>
+<img src="docs/assets/chat-texto.png" alt="Chat por texto" width="49%"><br>
+<sub><b>Chat por texto</b> — histórico e chamadas de ferramenta visíveis</sub>
+
+<img src="docs/assets/chat-voz.png" alt="Chat por voz" width="49%"><br>
+<sub><b>Chat por voz</b> — captura no navegador e resposta falada</sub>
+<img src="docs/assets/terminal.png" alt="Terminal" width="49%"><br>
+<sub><b>Terminal</b> — o mesmo loop agêntico, sem navegador</sub>
+
+</div>
+
+**Rotas de trabalho:**
+
+<div align="center">
+
+<img src="docs/assets/rota-briefing.png" alt="Rota de briefing" width="49%"><br>
+<sub><b>Briefing</b> — o que a AILA precisa ter à mão</sub>
+<img src="docs/assets/rota-projetos.png" alt="Rota de projetos" width="49%"><br>
+<sub><b>Projetos</b> — seus projetos salvos</sub>
+
+</div>
+
+## Rotas do menu
+
+A interface é uma página só, com rotas trocadas por botão no menu superior:
+
+| Rota | O que abre |
+|---|---|
+| **AILA** | Espaço de conversa por voz. |
+| **Briefing** | Informações importantes que a AILA precisa ter à mão. |
+| **Memórias** | Resumo do que a AILA guardou. |
+| **Projetos** | Projetos salvos. |
+| **Casa** | Dispositivos da casa via Home Assistant. |
+
+## Como o ciclo funciona
+
+```
+usuário (texto ou voz)
+        │
+        ▼
+   core/agent.py ──► cliente LLM (multi-provedor)
+        │                    │
+        │◄── tool calls ─────┘
+        ▼
+  seletor de ferramentas ──► executa tool nativa / agente / MCP
+        │                              │
+        │◄──────── resultado ──────────┘
+        ▼
+   resposta final (texto + TTS)
+```
+
+- **Seletor de ferramentas** (`core/agent.py`): só envia ao LLM as ferramentas que o contexto pede, mantendo o prompt enxuto.
+- **Autorização** (`core/`): ação avulsa pedida pelo usuário executa direto; projeto de múltiplas etapas passa por um plano aprovado (`aprovar_tarefa` → `finalizar_projeto_aprovado`).
+- **Skills**: conhecimento carregado sob demanda, apenas quando o assunto aparece — não ocupa contexto em todo turno.
+
+## Estrutura do repositório
+
+```
+aila-agente/
+├── main.py                  # entrada do terminal
+├── config.py                # configuração central
+├── core/                    # loop, clientes LLM, autorização, parsing, áudio, TTS, UI, prompts
+├── agents/                  # subagentes + registry + prompts
+├── tools/                   # ferramentas nativas
+├── api/                     # servidor FastAPI + frontend (chat/)
+├── audio/                   # captura e streaming de áudio
+├── memory/                   # memória de curto/longo prazo e sincronização
+├── services/                # serviços auxiliares
+├── skills/                  # habilidades carregadas sob demanda (SKILL.md)
+├── segundo_cerebro/         # cofre Obsidian (CONHECIMENTO-IA)
+├── scripts/                 # utilitários de diagnóstico
+├── docs/                    # documentação, planos e assets
+├── sandbox/                 # área isolada para testes e rascunhos
+├── bat/                     # iniciar, reiniciar, backup, reset
+└── tests/                   # testes
+```
+
+## Ferramentas nativas
+
+| Grupo | Ferramentas |
+|---|---|
+| **Arquivos** | `listar_pasta`, `ler_arquivo_sistema`, `buscar_em_arquivos`, `criar_arquivo`, `criar_pasta`, `editar_arquivo`, `apagar_item` |
+| **Web** | `buscar_web` (SearXNG local), `ler_pagina_web`, `ler_documento` (PDF, Word, CSV, Excel) |
+| **Agentes** | `delegar_para_agente`, `aprovar_tarefa`, `finalizar_projeto_aprovado` |
+| **Sistema** | `obter_hora_data`, `sincronizar_memoria`, `desligar_monitores`, `ligar_monitores` |
+
+## Subagentes
+
+Cada subagente é um loop próprio, com prompt e permissões específicas. O fluxo de desenvolvimento é sequencial:
+
+| Agente | Papel |
+|---|---|
+| `planejador` | Fecha arquitetura, arquivos e ordem de execução em `docs/planos/` antes de qualquer código. |
+| `dev_back` | Valida o plano, grava o técnico e implementa o back-end por etapas, com testes. |
+| `dev_front` | Implementa a tela (HTML/CSS/JS) depois do back-end das etapas que ela consome. |
+| `revisor` | Auditoria independente: só lê e executa, devolve APROVADO ou REPROVADO. |
+| `casa` | Home Assistant: aparelhos, temperatura, modos e ventilador. |
+| `capacidades` | Varre tools, agentes, skills e MCPs reais e mantém o inventário atualizado. |
 
 ## Skills
-- **padroes-codigos** — convenções de qualidade de código (organização, docstrings, tratamento de erro, PEP 8).
-- **uso-de-ferramentas** — armadilhas e padrões das tools nativas (ler antes de alterar, agrupar chamadas independentes).
-- **ambiente-do-projeto** — regras do ambiente: `run_process`, seletor de tools, logs, Windows e áudio.
-- **obsidian-e-memoria** — nomes reais das tools do MCP Obsidian e template de notas de Pessoas.
 
-## MCPs ativos
-- **GitHub** — repositórios, arquivos (create/update/push/get), issues, pull requests, branches, commits, forks e buscas de código/usuários.
-- **Gmail** — busca/leitura de e-mails, labels, rascunho, envio, lixeira e agenda (Google Calendar: listar e próximos eventos).
-- **Obsidian** — leitura/escrita de notas do vault, busca, tags, document map e nota periódica.
-- **Navegador (Playwright)** — navegação, cliques, formulários, screenshot, abas e execução de JS.
-- **Grafo do código (Graphify)** — `get_node`, `get_neighbors` e `shortest_path` sobre `graphify-out/`.
-- **Commands** — `run_process`, única via de execução de comandos no processo principal.
+Carregadas sob demanda, com o conteúdo em `skills/<nome>/SKILL.md`:
 
-## Transcricao de voz
+- **padroes-codigos** — convenções de qualidade (organização, docstrings, tratamento de erro, PEP 8).
+- **uso-de-ferramentas** — armadilhas das ferramentas nativas: ler antes de alterar, agrupar chamadas independentes, edição literal.
+- **ambiente-do-projeto** — `run_process`, seletor de ferramentas, logs, Windows e áudio.
+- **obsidian-e-memoria** — nomes reais das ferramentas do MCP Obsidian e template de notas.
 
-O reconhecimento de voz usa o Nemotron local no terminal e na interface web. A resposta do agente continua usando o provedor LLM configurado; Groq permanece disponivel como LLM se estiver selecionado.
+## Integrações MCP
 
-No terminal, Nemotron mostra parciais durante a captura. Na interface web, a gravacao continua sendo enviada depois que o usuario toca em concluir; o navegador converte o audio para WAV PCM mono de 16 kHz antes do envio.
+| MCP | Uso |
+|---|---|
+| **Obsidian** | Notas do cofre: ler, escrever, append, patch, mover, busca, tags, document map, nota periódica. |
+| **Gmail** | E-mails e threads, labels, rascunhos, envio, lixeira, mais Google Calendar (eventos e próximos compromissos). |
+| **GitHub** | Repositórios, arquivos, issues, pull requests, branches, commits e busca de código. |
+| **Navegador (Playwright)** | Navegação real, cliques, formulários, screenshot, abas e execução de JS. |
+| **Grafo do código (Graphify)** | `get_node`, `get_neighbors`, `shortest_path` sobre `graphify-out/`. |
+| **Commands** | `run_process` — a única via de execução de comandos no processo principal. |
+
+## Voz
+
+O reconhecimento de fala usa **Nemotron local**. No terminal ele mostra parciais enquanto você fala; na interface web a gravação é enviada ao tocar em *concluir* e o navegador converte o áudio para WAV PCM mono de 16 kHz antes do envio. A resposta do agente e o TTS usam os serviços configurados no `.env` (TTS via `edge-tts`).
 
 Para usar Nemotron no terminal:
 
 ```powershell
-$env:AILA_AUDIO_INPUT_DEVICE = "23"  # indice WASAPI atual deste PC; confira se mudar
+$env:AILA_AUDIO_INPUT_DEVICE = "23"   # índice WASAPI; confira se mudar de máquina
 .\venv\Scripts\python.exe .\main.py
 ```
 
-Para usar o modo de voz da interface web em desenvolvimento, inicie o servidor:
+Sem `AILA_AUDIO_INPUT_DEVICE`, a AILA usa o microfone padrão do Windows. Para listar os índices atuais:
 
 ```powershell
-.\iniciar_aila_interface.bat
+.\venv\Scripts\python.exe .\scripts\test_nemotron_live.py --list-devices
 ```
 
-Esse modo mantém a recarga automática, mas ignora `tools/mcp_bridge.py`: a AILA pode
-editar esse arquivo por meio de `editar_arquivo`, e recarregá-lo interromperia
-conexões MCP e respostas de voz em andamento.
+No terminal, digite `voz`, fale e pressione Enter para finalizar.
 
-Para priorizar estabilidade durante conversas por voz, use o modo sem recarga:
+## Configuração (`.env`)
+
+Toda a configuração vive em um único `.env` na raiz, lido por `config.py`. Comece copiando `.env.example`. Nada é obrigatório além do que o seu cenário realmente usa: um provedor de LLM, a pasta base e as integrações que você pretende ligar.
+
+### Provedor de LLM
+
+| Variável | Para que serve |
+|---|---|
+| `PROVEDOR_LLM` | Provedor usado pelo loop. Opções: `9router` (padrão), `groq`, `openrouter`, `deepseek`, `opencode`. |
+| `CHAVE_API_9ROUTER` | Chave do 9router. |
+| `CHAVE_API_GROQ` | Chave da Groq. |
+| `CHAVE_API_OPENROUTER` | Chave do OpenRouter. |
+| `CHAVE_API_DEEPSEEK` | Chave da DeepSeek. |
+| `CHAVE_API_OPENCODE` | Chave do OpenCode. |
+| `NOME_MODELO` | Modelo usado. Em OpenRouter e 9router o formato é `empresa/modelo`; nos demais, o nome simples do modelo. |
+
+### Memória e contexto
+
+| Variável | Para que serve |
+|---|---|
+| `BASE_FOLDER` | Raiz do projeto, usada pelas ferramentas de arquivo. |
+| `MEMORY_PATH` | Caminho da base de memória. |
+| `HIST_TOOL_MAX_CHARS` | Teto de caracteres que o resultado de uma ferramenta pode devolver para o histórico. |
+| `CTX_MAX_MENSAGENS` | Quantas mensagens entram no contexto enviado ao modelo. |
+| `CTX_RECENTES_INTEIRAS` | Quantas mensagens recentes entram inteiras, sem resumo. |
+| `CTX_LIMITE_TEXTO` | Limite de texto por mensagem ao montar o contexto. |
+| `CTX_LIMITE_TOTAL_CHARS` | Teto total de caracteres do contexto. |
+| `CTX_TOOL_ATIVO_CHARS` | Tamanho reservado para o resultado da ferramenta da iteração atual. |
+| `CTX_TOOL_ITERACAO_ANTERIOR_CHARS` | Tamanho reservado para resultados de iterações anteriores. |
+| `CLASSIFICADOR_PROMPT_COMPACTO` | Liga o modo compacto do prompt do classificador de intenção. |
+| `CLASSIFICADOR_MSGS` | Quantas mensagens o classificador enxerga. |
+| `CLASSIFICADOR_CHARS_MSG` | Quantos caracteres por mensagem o classificador enxerga. |
+
+### Voz e áudio
+
+| Variável | Para que serve |
+|---|---|
+| `AILA_AUDIO_INPUT_DEVICE` | Índice do microfone de entrada. Vazio = padrão do sistema. |
+| `VOZ_MAX_CHARS` | Teto de caracteres de uma resposta destinada à fala (padrão `450`). |
+| `VOZ_SILENCIO_ENVIO_S` | Silêncio em segundos que fecha o turno de fala (padrão `3.0`). |
+| `VOZ_SILENCIO_ADAPTATIVO` | `1` deixa o limiar de silêncio se ajustar ao ruído do ambiente. |
+| `VOZ_SILENCIO_CURTO_S` | Janela curta usada na calibragem inicial do microfone. |
+
+### Integrações
+
+| Variável | Para que serve |
+|---|---|
+| `OBSIDIAN_MCP_URL` | URL do servidor MCP do Obsidian (cofre como memória de longo prazo). |
+| `OBSIDIAN_MCP_TOKEN` | Token do MCP do Obsidian. |
+| `OBSIDIAN_BUSCA_MAX_ARQUIVOS` | Quantos arquivos a busca no cofre abre por vez. |
+| `OBSIDIAN_BUSCA_MAX_MATCHES_POR_ARQUIVO` | Quantas ocorrências por arquivo a busca devolve. |
+| `OBSIDIAN_BUSCA_CONTEXTO_CHARS` | Caracteres de contexto ao redor de cada ocorrência. |
+| `OBSIDIAN_BUSCA_MAX_CHARS` | Teto de caracteres da resposta da busca. |
+| `HA_URL` | Endereço do Home Assistant. |
+| `HA_TOKEN` | Token de longa duração do Home Assistant. |
+| `GITHUB_TOKEN` | Token para as ferramentas do GitHub. |
+| `AILA_API_TOKEN` | Token que protege a API quando ela é exposta fora de `localhost`. |
+
+### Logs
+
+| Variável | Para que serve |
+|---|---|
+| `AILA_LOG_NIVEL` | Nível mínimo registrado (`DEBUG`, `INFO`, `WARNING`, ...). |
+| `AILA_LOG_CONSOLE` | `1` mostra o log também no console. |
+| `AILA_LOG_DIR` | Pasta dos arquivos de log. |
+| `AILA_LOG_MAX_MB` | Tamanho máximo de cada arquivo antes do rodízio. |
+| `AILA_LOG_BACKUPS` | Quantos arquivos antigos são mantidos. |
+
+### Exemplo mínimo
+
+```dotenv
+PROVEDOR_LLM=groq
+CHAVE_API_GROQ=sua-chave-aqui
+NOME_MODELO=nome-do-modelo
+BASE_FOLDER=C:\Users\Black\Documents\aila-agente
+MEMORY_PATH=memory
+```
+
+O resto pode ficar de fora: os valores padrão do `config.py` assumem um uso local, com a maior parte das integrações desligada até você preencher as chaves.
+
+## Instalação
+
+Pré-requisitos: **Python 3.12**, Windows (o áudio usa `sounddevice`/WASAPI), e um `.env` baseado em `.env.example`.
 
 ```powershell
-.\iniciar_aila_interface_estavel.bat
+python -m venv venv
+.\venv\Scripts\pip install -r requirements.txt
+copy .env.example .env
+```
+
+Dependências principais: `groq`, `openai`, `fastapi`/`uvicorn` (instalados via `uv`), `sherpa-onnx` + Nemotron para ASR local, `edge-tts` para TTS, `sounddevice` e `soundfile` para áudio, `mcp` para as integrações e `httpx` para chamadas HTTP.
+
+## Rodando
+
+**Terminal:**
+
+```powershell
+.\bat\iniciar_aila.bat
+```
+
+**Interface web em desenvolvimento** (com recarga automática):
+
+```powershell
+.\bat\iniciar_aila_interface.bat
+```
+
+Esse modo ignora `tools/mcp_bridge.py` no reload: a própria AILA pode editar esse arquivo, e recarregá-lo interromperia conexões MCP e respostas de voz em andamento.
+
+**Interface web estável** (sem recarga, recomendada durante conversas por voz):
+
+```powershell
+.\bat\iniciar_aila_interface_estavel.bat
 ```
 
 Nesse modo, alterações de código só entram em vigor após reiniciar o servidor.
 
-Para iniciar diretamente da raiz do projeto, em desenvolvimento:
+**Direto pela raiz:**
 
 ```powershell
+# desenvolvimento
 .\venv\Scripts\python.exe -X utf8 -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload --reload-exclude tools/mcp_bridge.py --ws-ping-interval 20 --ws-ping-timeout 120
-```
 
-Ou, para estabilidade, sem `--reload`:
-
-```powershell
+# estabilidade
 .\venv\Scripts\python.exe -X utf8 -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --ws-ping-interval 20 --ws-ping-timeout 120
 ```
 
-Abra `http://localhost:8000`, use o modo de voz e toque em concluir para enviar a gravacao. O navegador converte o arquivo localmente; a transcricao Nemotron so comeca depois do envio, portanto a interface web ainda nao exibe parciais ao vivo. A resposta do agente e o TTS continuam usando os servicos ja configurados.
+Depois abra `http://localhost:8000`.
 
-No terminal da AILA, digite `voz`, fale e pressione Enter para finalizar. Para listar os indices atuais, execute `.\venv\Scripts\python.exe .\scripts\test_nemotron_live.py --list-devices`. Sem `AILA_AUDIO_INPUT_DEVICE`, a AILA usa o microfone padrao do Windows.
+## Scripts auxiliares (`bat/`)
+
+| Script | Função |
+|---|---|
+| `iniciar_aila.bat` | Sobe a AILA no terminal. |
+| `iniciar_aila_interface.bat` | Interface web com recarga automática. |
+| `iniciar_aila_interface_estavel.bat` | Interface web sem recarga. |
+| `reiniciar_aila.bat` / `reiniciar_aila_terminal.bat` | Reinício limpo. |
+| `backup_segundo_cerebro.bat` | Backup do cofre para `backups_config/`. |
+| `reset_total_aila.bat` | Reset completo (destrutivo). |
+
+## Memória e conhecimento
+
+Notas vivem em `segundo_cerebro/CONHECIMENTO-IA`. Pessoas, projetos, curiosidades e registros de conversa são criados e atualizados via MCP do Obsidian, seguindo o template de cada tipo. A pasta `memory/` guarda o histórico operacional de curto e longo prazo, e `sincronizar_memoria` varre a raiz do projeto para manter o inventário atualizado.
+
+## Solução de problemas
+
+| Sintoma | O que verificar |
+|---|---|
+| `http://localhost:8000` não abre | Se o servidor subiu sem erro e se a porta 8000 não está ocupada por outro processo. |
+| A voz não é captada | `AILA_AUDIO_INPUT_DEVICE` apontando para o índice certo do microfone (use `--list-devices`). |
+| A resposta falada corta no meio | Na interface em desenvolvimento, o recarregamento derruba o WebSocket; use a versão estável durante conversas. |
+| Uma ferramenta do MCP não aparece | O seletor só envia a tool que algum bloco de prompt pede. Confira o bloco e reinicie o servidor. |
+| Nada é encontrado no cofre | Confira `OBSIDIAN_MCP_URL` e `OBSIDIAN_MCP_TOKEN` e se o servidor MCP do Obsidian está no ar. |
+| Muitos tokens gastos por turno | Ajuste `CTX_*`, `CLASSIFICADOR_*` e `HIST_TOOL_MAX_CHARS`: contexto grande é o maior custo. |
+
+## Documentação
+
+- `INTERFACE_README.md` — detalhes da interface web.
+- `inicializacao.md` — sequência de inicialização.
+- `docs/` — documentação, planos de projeto e assets.
+
+## Licença
+
+Copyright (c) 2026 Luan De Almeida Lemos. Todos os direitos reservados — veja `LICENSE`.
