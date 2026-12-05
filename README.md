@@ -42,6 +42,7 @@ Três pilares:
 <img src="docs/assets/chat-voz.png" alt="Chat por voz" width="85%"><br>
 <sub><b>Chat por voz</b> — captura no navegador e resposta falada</sub>
 <br>
+<br>
 <img src="docs/assets/terminal.png" alt="Terminal" width="85%"><br>
 <sub><b>Terminal</b> — o mesmo loop agêntico, sem navegador</sub>
 
