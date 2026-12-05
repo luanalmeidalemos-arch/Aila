@@ -1,22 +1,24 @@
 // ============================================================
-// AILA — Service Worker (habilita PWA instalável)
+// AILA — Service Worker (apenas o mínimo para PWA instalável)
 // ============================================================
+// Estratégia: NÃO interceptar assets. O servidor já responde com
+// no-store (ChatSemCache, em api/main.py), então o navegador
+// sempre busca a versão fresca na rede.
+//
+// O cache abaixo serve só de reserva offline para a página.
+// Antes: cache-first em todo JS, o que travava versões antigas
+// e exigia Ctrl+Shift+R para atualizar (corrigido em 05/12/2026).
 
-const CACHE = "aila-v41";
-const ARQUIVOS = [
+const CACHE = "aila-v42";
+const OFFLINE = [
   "/chat/main.html",
-  "/chat/script.js?v=30",
-  "/chat/wake-mode.js?v=12",
-  "/chat/pcm-worklet.js?v=1",
-  "/chat/grafo.js?v=17",
-  "/chat/three.min.js",
   "/chat/manifest.webmanifest"
 ];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(ARQUIVOS))
+      .then((c) => c.addAll(OFFLINE))
       .then(() => self.skipWaiting())
   );
 });
@@ -30,15 +32,9 @@ self.addEventListener("activate", (e) => {
 });
 
 self.addEventListener("fetch", (e) => {
-  // Navegações: tenta a rede; se offline, cai no cache da página
-  if (e.request.mode === "navigate") {
-    e.respondWith(
-      fetch(e.request).catch(() => caches.match("/chat/main.html"))
-    );
-    return;
-  }
-  // Demais requisições: cache-first com fallback pra rede
+  // Só navegação é tratada aqui; todo o resto vai direto na rede
+  if (e.request.mode !== "navigate") return;
   e.respondWith(
-    caches.match(e.request).then((r) => r || fetch(e.request))
+    fetch(e.request).catch(() => caches.match("/chat/main.html"))
   );
 });

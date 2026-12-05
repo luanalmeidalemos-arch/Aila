@@ -213,7 +213,13 @@ class LanDiscovery:
             server=f"{host_label}.local.",
         )
         try:
-            service.register_service(info)
+            service.register_service(info, allow_name_change=True)
+            if info.name != name:
+                log.warning(
+                    "Nome mDNS %s ja estava em uso na rede; anunciado como %s",
+                    name,
+                    info.name,
+                )
         except Exception:
             service.close()
             raise

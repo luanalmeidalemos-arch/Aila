@@ -33,6 +33,7 @@ from tools.web_tools import (
 )
 from tools.sync_tools import sincronizar_memoria, sincronizar_memoria_schema
 from tools.documentos_tools import ler_documento, ler_documento_schema
+from tools.planilha_tools import criar_planilha, criar_planilha_schema
 from tools.monitor_tools import (
     desligar_monitores, desligar_monitores_schema,
     ligar_monitores, ligar_monitores_schema,
@@ -68,6 +69,7 @@ TOOLS = [
     buscar_web_schema,
     ler_pagina_web_schema,
     ler_documento_schema,
+    criar_planilha_schema,
     desligar_monitores_schema,
     ligar_monitores_schema,
 ]
@@ -89,6 +91,7 @@ FUNCTIONS = {
     "buscar_web": buscar_web,
     "ler_pagina_web": ler_pagina_web,
     "ler_documento": ler_documento,
+    "criar_planilha": criar_planilha,
     "desligar_monitores": desligar_monitores,
     "ligar_monitores": ligar_monitores,
 }

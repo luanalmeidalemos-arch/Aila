@@ -200,6 +200,7 @@ Carregadas sob demanda, com o conteúdo em `skills/<nome>/SKILL.md`:
 - **uso-de-ferramentas** — armadilhas das ferramentas nativas: ler antes de alterar, agrupar chamadas independentes, edição literal.
 - **ambiente-do-projeto** — `run_process`, seletor de ferramentas, logs, Windows e áudio.
 - **obsidian-e-memoria** — nomes reais das ferramentas do MCP Obsidian e template de notas.
+- **planilhas** — como montar .xlsx e .csv com `criar_planilha`: estrutura, fórmulas e validação reabrindo o arquivo.
 
 ## Integrações MCP
 

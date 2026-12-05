@@ -11,7 +11,7 @@ Tudo sobre confirmação/autorização em um só lugar:
     afetada por _auto_aprovar), pois é o único portão que existe para
     trabalho de múltiplos arquivos.
 
-REGRAS (atualizado 13/09/2026 — decisão do Sr Luan):
+REGRAS (regra canônica de 24/08/2026 — decisão do Sr Luan):
   0. Ação avulsa (1 arquivo/pasta) pedida diretamente por ele → SEMPRE
      livre, sem pedir confirmação nenhuma. confirmar() reflete isso via
      _auto_aprovar (default True).
@@ -25,8 +25,8 @@ REGRAS (atualizado 13/09/2026 — decisão do Sr Luan):
   4. Ler/listar → sempre livre (não passa por confirmar()).
 
 Para RELIGAR a confirmação de terminal em ações avulsas também
-(não recomendado, muda a regra 0):
-    desativar_auto_aprovar()
+(não recomendado, muda a regra 0): trocar _auto_aprovar para False no
+bloco "Modo confiança plena" abaixo.
 """
 
 import os
@@ -43,20 +43,10 @@ MODO_OPERACAO = "terminal"  # "terminal" | "api"
 # False = volta o input()/exceção por ação avulsa também.
 _auto_aprovar = True
 
-def auto_aprovar_ativo() -> bool:
-    return _auto_aprovar
-
-def ativar_auto_aprovar():
-    global _auto_aprovar
-    _auto_aprovar = True
-
-def desativar_auto_aprovar():
-    global _auto_aprovar
-    _auto_aprovar = False
-
 def definir_modo(modo: str):
     global MODO_OPERACAO
     MODO_OPERACAO = modo if modo in ("terminal", "api") else "terminal"
+
 
 # ──────────────────────────────────────────────────────────────
 # Exceção
@@ -104,12 +94,9 @@ def em_zona_livre(caminho: str) -> bool:
 # ──────────────────────────────────────────────────────────────
 # Controle de estado do projeto
 # ──────────────────────────────────────────────────────────────
-def esta_ativo() -> bool:
-    """True = precisa pedir confirmação. False = pode executar direto."""
-    return not _projeto_aprovado
+# (projeto_aprovado() removida em 05/12/2026 — nunca era chamada;
+#  consulta de estado fica por conta de ativar_projeto/desativar_projeto)
 
-def projeto_aprovado() -> bool:
-    return _projeto_aprovado
 
 def ativar_projeto():
     global _projeto_aprovado
@@ -127,7 +114,7 @@ def confirmar(pergunta: str, acao: str = "", caminho: str = "", conteudo: str = 
     Ação avulsa (1 item). Modo confiança plena (default) → True, sem
     input e sem exceção — regra 0. As checagens de zona livre e projeto
     aprovado abaixo continuam existindo por segurança caso alguém
-    desative _auto_aprovar no futuro (desativar_auto_aprovar()).
+    desligue o modo confiança plena no futuro (ver _auto_aprovar).
     """
     if _auto_aprovar:
         return True
