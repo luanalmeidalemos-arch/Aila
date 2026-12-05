@@ -17,7 +17,36 @@ Python 3.12 · FastAPI + WebSocket · MCP nativo · Windows
 
 ## O que é a AILA
 
-AILA é uma assistente pessoal que roda **na máquina do usuário**, sem depender de um painel na nuvem. Ela conversa por texto no terminal, por voz com streaming no navegador, e tem um **loop agêntico próprio**: entende o pedido, decide quais ferramentas chamar, executa, lê o resultado e continua até concluir — sem precisar de orquestração externa.
+# AILA — Assistente Inteligente Local Adaptativa
+
+A AILA é um projeto de assistente pessoal inteligente, desenvolvido para funcionar na máquina do próprio usuário, com foco em autonomia, personalização e adaptação contínua.
+
+Mais do que executar comandos, a proposta da AILA é construir uma assistente capaz de conhecer progressivamente seu usuário: compreender seus gostos, interesses, hábitos e preferências, aprender com as interações e utilizar esse conhecimento para oferecer uma experiência cada vez mais personalizada.
+
+A visão do projeto é fazer com que a AILA vá além de uma assistente reativa. A ideia é que ela possa acompanhar os interesses do usuário, manter-se atenta a notícias, novidades e curiosidades relevantes, organizar informações importantes e, futuramente, antecipar necessidades com base no contexto e no histórico de interações.
+
+## 🧠 Conceito e visão
+
+A AILA está sendo desenvolvida em torno de alguns pilares fundamentais:
+
+- **Personalização e adaptação:** aprender progressivamente os gostos, interesses e preferências do usuário.
+- **Memória e contexto:** construir uma memória contínua das interações e informações relevantes do cotidiano.
+- **Autonomia agêntica:** interpretar solicitações, planejar ações, utilizar ferramentas, analisar resultados e continuar trabalhando até atingir o objetivo.
+- **Conhecimento e atualidade:** acompanhar assuntos, notícias e curiosidades alinhados aos interesses do usuário.
+- **Execução local:** manter sua estrutura principal na máquina do usuário, priorizando autonomia e controle sobre seus próprios dados.
+- **Interação natural:** oferecer comunicação por texto e voz, aproximando a experiência de uma conversa com uma assistente pessoal.
+
+## ⚙️ Desenvolvimento
+
+A AILA possui uma arquitetura própria de agente, com um loop agêntico capaz de interpretar solicitações, decidir quais ferramentas utilizar, executar tarefas, avaliar os resultados e prosseguir quando necessário, sem depender de um orquestrador externo.
+
+Atualmente, o projeto está em desenvolvimento contínuo, com foco na evolução de sua memória, capacidade de adaptação, autonomia, comunicação por voz e integração com ferramentas e serviços.
+
+## 🚀 Objetivo
+
+Construir uma assistente pessoal que não apenas responda ao que o usuário pergunta, mas que, com o tempo, seja capaz de compreender melhor quem ele é, o que importa para ele e como pode ajudá-lo no dia a dia.
+
+**A proposta da AILA é evoluir de uma assistente que executa comandos para uma inteligência pessoal que aprende, se adapta e acompanha seu usuário.**
 
 Três pilares:
 
