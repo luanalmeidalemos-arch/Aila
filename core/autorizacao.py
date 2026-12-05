@@ -95,7 +95,7 @@ def em_zona_livre(caminho: str) -> bool:
 # Controle de estado do projeto
 # ──────────────────────────────────────────────────────────────
 # (projeto_aprovado() removida em 05/12/2026 — nunca era chamada;
-#  consulta de estado fica por conta de ativar_projeto/desativar_projeto)
+#  o estado é lido direto na variável _projeto_aprovado)
 
 
 def ativar_projeto():

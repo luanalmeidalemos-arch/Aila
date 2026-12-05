@@ -81,9 +81,9 @@ from core.ui import mostrar_boas_vindas
 from core.autorizacao import (
     AutorizacaoNecessaria,
     definir_modo,
-    MODO_OPERACAO,
+    # MODO_OPERACAO e desativar_projeto removidos: imports mortos (05/12/2026)
     ativar_projeto,
-    desativar_projeto,
+    #
 )
 from memory.history import History
 from tools.registry import TOOLS, execute_tool
@@ -775,6 +775,13 @@ def _selecionar_tools(user_input: str, historico: list = None) -> list:
     termos_comando = (
         "rode", "rodar", "execute", "executar", "comando",
         "terminal", "powershell", "script", "instal",
+        # Git e empacotadores (05/12/2026): "AILA, comita isso no GitHub"
+        # não acordava o terminal — "github"/"commit" caíam só no grupo MCP
+        # do github, que escreve pela API e não comita o working tree local.
+        # Resultado: sem a tool certa, a AILA foi improvisar agente. Agora
+        # pedido de git sobe o run_process direto.
+        "git", "commit", "comita", "push", "pull", "branch",
+        "clone", "rebase", "npm", "pip", "pytest", "build", "deploy",
     )
     if _casa(texto_lower, termos_comando):
         adicionar("mcp_commands_run_process")
@@ -1394,7 +1401,7 @@ class Agent:
             self.autorizacao_pendente = None
             
             # Re-executa a tool com os mesmos argumentos (agora sem o _confirmar bloquear)
-            from core.autorizacao import definir_modo
+            # (definir_modo já vem do import do topo do módulo)
             definir_modo("terminal")  # Desativa temporariamente o modo api para o _confirmar aceitar
             try:
                 _tool_started = time.monotonic()

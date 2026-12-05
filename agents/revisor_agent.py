@@ -32,8 +32,8 @@ class RevisorAgent(BaseAgent):
     nome = "revisor"
     prompt_file = "revisor.md"
     prompts_extra = ["comum.md", "padroes_backend.md", "padroes_frontend.md"]
-    max_iteracoes = 40
-    max_chamadas_ferramentas = 24
+    max_iteracoes = 45
+    max_chamadas_ferramentas = 30
     max_tempo_segundos = 1200.0  # 20 min
     tools = [
         listar_pasta_schema,
