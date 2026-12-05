@@ -364,12 +364,6 @@ Notas vivem em `segundo_cerebro/CONHECIMENTO-IA`. Pessoas, projetos, curiosidade
 | Nada é encontrado no cofre | Confira `OBSIDIAN_MCP_URL` e `OBSIDIAN_MCP_TOKEN` e se o servidor MCP do Obsidian está no ar. |
 | Muitos tokens gastos por turno | Ajuste `CTX_*`, `CLASSIFICADOR_*` e `HIST_TOOL_MAX_CHARS`: contexto grande é o maior custo. |
 
-## Documentação
-
-- `INTERFACE_README.md` — detalhes da interface web.
-- `inicializacao.md` — sequência de inicialização.
-- `docs/` — documentação, planos de projeto e assets.
-
 ## Licença
 
 Copyright (c) 2026 Luan De Almeida Lemos. Todos os direitos reservados — veja `LICENSE`.
