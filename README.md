@@ -17,7 +17,7 @@ Python 3.12 · FastAPI + WebSocket · MCP nativo · Windows
 
 # O que é a AILA
 
-## AILA — Assistente Inteligente Local Adaptativa
+# AILA — Assistente Inteligente Local Adaptativa
 
 A AILA é um projeto de assistente pessoal inteligente, desenvolvido para funcionar na máquina do próprio usuário, com foco em autonomia, personalização e adaptação contínua.
 
@@ -29,32 +29,53 @@ A visão do projeto é fazer com que a AILA vá além de uma assistente reativa.
 
 A AILA está sendo desenvolvida em torno de alguns pilares fundamentais:
 
-- **Personalização e adaptação:** aprender progressivamente os gostos, interesses e preferências do usuário.
-- **Memória e contexto:** construir uma memória contínua das interações e informações relevantes do cotidiano.
-- **Autonomia agêntica:** interpretar solicitações, planejar ações, utilizar ferramentas, analisar resultados e continuar trabalhando até atingir o objetivo.
-- **Conhecimento e atualidade:** acompanhar assuntos, notícias e curiosidades alinhados aos interesses do usuário.
-- **Execução local:** manter sua estrutura principal na máquina do usuário, priorizando autonomia e controle sobre seus próprios dados.
-- **Interação natural:** oferecer comunicação por texto e voz, aproximando a experiência de uma conversa com uma assistente pessoal.
+- Personalização e adaptação — aprender progressivamente os gostos, interesses e preferências do usuário.
+- Memória e contexto — construir uma memória contínua das interações e informações relevantes do cotidiano.
+- Autonomia agêntica — interpretar solicitações, planejar ações, utilizar ferramentas, analisar resultados e continuar trabalhando até atingir o objetivo.
+- Conhecimento e atualidade — acompanhar assuntos, notícias e curiosidades alinhados aos interesses do usuário.
+- Execução local — manter sua estrutura principal na máquina do usuário, priorizando autonomia e controle sobre os próprios dados.
+- Interação natural — oferecer comunicação por texto e voz, aproximando a experiência de uma conversa com uma assistente pessoal.
 
-## ⚙️ Desenvolvimento
+## ⚙️ O que a AILA já faz hoje
 
-A AILA possui uma arquitetura própria de agente, com um loop agêntico capaz de interpretar solicitações, decidir quais ferramentas utilizar, executar tarefas, avaliar os resultados e prosseguir quando necessário, sem depender de um orquestrador externo.
+Conversa com voz e presença
+Fala por texto e por voz sintetizada, com estado vocal contínuo entre mensagens — se for madrugada, ela está sonolenta; se o assunto esquenta, ela acorda aos poucos. Mantém personalidade própria e memória de como fala, em vez de reiniciar a cada conversa.
 
-Atualmente, o projeto está em desenvolvimento contínuo, com foco na evolução de sua memória, capacidade de adaptação, autonomia, comunicação por voz e integração com ferramentas e serviços.
+Memória real, não contexto de sessão
+Tudo que importa vira nota permanente num cofre Obsidian: pessoas, projetos, gastos, decisões, curiosidades. Ela consulta essa memória antes de responder e registra sozinha, sem esperar que o usuário peça. Uma conversa de hoje pode mudar a resposta de três semanas depois.
 
-## 🚀 Objetivo
+Autonomia agêntica com ferramentas reais
+Um loop próprio interpreta o pedido, decide quais ferramentas usar, executa, avalia o resultado e continua até concluir — sem orquestrador externo. Tem acesso a arquivos do sistema, navegador real, GitHub, Gmail e agenda, busca na internet, leitura de PDF/Word/Excel e um grafo do próprio código-fonte para localizar funções e dependências.
+
+Agentes especializados
+Delega para subagentes com escopos distintos: um controla a casa via Home Assistant, um planeja a arquitetura antes de escrever código, um implementa o back-end, um implementa a interface, e um audita o trabalho de forma independente. É um time, não um prompt.
+
+Economia de contexto por design
+Um seletor dinâmico envia ao modelo apenas as ferramentas que aquele turno realmente precisa. Em vez de carregar dezenas de schemas em toda mensagem, carrega dois ou três — reduzindo custo e erro de escolha ao mesmo tempo.
+
+Autorização em camadas
+Nem tudo é liberado igual: leitura sempre livre, ação avulsa executa direto, projeto inteiro exige uma aprovação única que persiste até o fim, e comando destrutivo sempre pergunta antes. A proteção é comportamental, não um "sim" mecânico a cada passo.
+
+## 🏗️ Arquitetura
+
+O diferencial não está no prompt, e sim nas partes difíceis resolvidas: seleção dinâmica de ferramentas, memória persistente fora da janela de contexto, autorização com estado, agentes com escopo auditável e log por turno — cada mensagem deixa rastro de qual ferramenta rodou, com quais argumentos e com qual resultado.
+
+Fluxo de uma mensagem:
+
+```
+entrada (texto ou voz)
+→ montagem de contexto (personalidade + memória + histórico)
+→ seleção dinâmica de ferramentas
+→ loop agêntico (decidir → executar → avaliar → repetir)
+→ resposta (texto + voz)
+→ registro em memória e log
+```
+
+## 🎯 Objetivo
 
 Construir uma assistente pessoal que não apenas responda ao que o usuário pergunta, mas que, com o tempo, seja capaz de compreender melhor quem ele é, o que importa para ele e como pode ajudá-lo no dia a dia.
 
-**A proposta da AILA é evoluir de uma assistente que executa comandos para uma inteligência pessoal que aprende, se adapta e acompanha seu usuário.**
-
-Por enquanto estamos em três pilares:
-
-| Pilar | Como funciona |
-|---|---|
-| **Loop agêntico** | Cliente LLM multi-provedor + parser de tool calls + executor com autorização. Cada resposta pode encadear dezenas de chamadas de ferramenta. |
-| **Memória de longo prazo** | Cofre Obsidian em `segundo_cerebro/`, lido e escrito via MCP: pessoas, projetos, curiosidades, registros de conversa. |
-| **Voz** | Transcrição local (Nemotron) no terminal, captura no navegador com conversão para WAV PCM 16 kHz, e TTS com streaming. |
+A proposta da AILA é evoluir de uma assistente que executa comandos para uma inteligência pessoal que aprende, se adapta e acompanha seu usuário.
 
 ## Telas
 
