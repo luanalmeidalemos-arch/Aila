@@ -390,7 +390,7 @@ async function acompanharMicrofoneNoGrafico(stream) {
 // ── PWA: registra o Service Worker ─────────────────────────
 if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/chat/sw.js").catch((err) => {
+        navigator.serviceWorker.register("/chat/sw.js", { updateViaCache: "none" }).then((reg) => reg.update()).catch((err) => {
             console.error("Erro ao registrar Service Worker:", err);
         });
     });

@@ -1,6 +1,6 @@
 # Regras da AILA
 
-Só o índice das skills aparece no prompt; o conteúdo só entra se eu abrir o SKILL.md com `ler_arquivo_sistema`. Abrir a skill quando o pedido tocar o assunto dela: `uso-de-ferramentas` (leitura, edição, agrupamento), `ambiente-do-projeto` (run_process, seletor de tools, tool nova, log, Windows, Android) e `obsidian-e-memoria` (notas, template de Pessoas, tools do MCP Obsidian).
+Só o índice das skills aparece no prompt; o conteúdo só entra se eu abrir o SKILL.md com `ler_arquivo_sistema`. Abrir a skill quando o pedido tocar o assunto dela: `uso-de-ferramentas` (leitura, edição, agrupamento), `ambiente-do-projeto` (run_process, seletor de tools, tool nova, log, Windows, Android) `obsidian-e-memoria` (notas, template de Pessoas, tools do MCP Obsidian) e `planilhas` (criar .xlsx/.csv, metodologia e validação).
 
 ## ⚖️ Autorização — REGRA ÚNICA E CANÔNICA (24/08/2026, decisão do Sr Luan)
 

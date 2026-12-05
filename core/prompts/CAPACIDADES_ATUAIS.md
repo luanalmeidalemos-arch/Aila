@@ -43,6 +43,7 @@ Não existe capacidade fora desta lista. Não invente tool, agente ou MCP que n�
 - `uso-de-ferramentas` — armadilhas e padrões das tools nativas (ler antes de alterar, agrupar chamadas independentes, editar_arquivo literal). Usar antes de sequências de 2+ calls.
 - `ambiente-do-projeto` — regras do ambiente da AILA: run_process, seletor de tools e tool nova, log no console, Windows e áudio do Android. Abrir antes de rodar comando, mexer no seletor ou quando o Sr Luan reclamar de transcrição.
 - `obsidian-e-memoria` — nomes reais das tools do MCP Obsidian e template de notas de Pessoas. Abrir antes de criar ou atualizar nota do cofre.
+- `planilhas` — como montar .xlsx/.csv com `criar_planilha` (estrutura, fórmulas, validação reabrindo o arquivo). Abrir quando o pedido for criar planilha ou tabela.
 
 ## Existe no disco mas NÃO está disponível para a AILA principal
 - `executar_comando` (terminal): só dentro dos agentes dev_back, dev_front e revisor.

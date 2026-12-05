@@ -84,7 +84,6 @@ from core.autorizacao import (
     MODO_OPERACAO,
     ativar_projeto,
     desativar_projeto,
-    projeto_aprovado,
 )
 from memory.history import History
 from tools.registry import TOOLS, execute_tool
@@ -484,6 +483,18 @@ def _selecionar_tools(user_input: str, historico: list = None) -> list:
         )
 
 
+    # Documentos (PDF, Word, planilhas) — bloco próprio, criado 05/12/2026.
+    # ler_documento existia no registry mas NUNCA era adicionada aqui: pedido
+    # de "lê esse PDF" só ganhava ler_arquivo_sistema, que é para texto puro.
+    termos_documento = (
+        "pdf", "docx", "word", "excel", "xlsx", "xls", "csv",
+        "planilha", "spreadsheet", "powerpoint", "pptx",
+        "apresentacao", "apresentação", "documento",
+        "curriculo", "currículo", "contrato", "nota fiscal", "extrato",
+    )
+    if _casa(texto_lower, termos_documento):
+        adicionar("ler_documento", "ler_arquivo_sistema", "listar_pasta")
+
     # Busca de texto em arquivos (08/11/2026): "onde esta X", "em que arquivo...".
     # Sem este bloco a AILA descobria o caminho listando pastas e lendo um a um.
     termos_localizar = (
@@ -579,6 +590,21 @@ def _selecionar_tools(user_input: str, historico: list = None) -> list:
     # entao a tool nunca chegava ao LLM.
     if _casa(texto_lower, ("pdf", "docx", "csv", "xlsx", "excel", "planilha")):
         adicionar("ler_documento")
+
+    # Planilhas (CRIAR) — tool criar_planilha, criada 05/12/2026 junto com a
+    # skill skills/planilhas. Exige palavra de planilha E verbo de criação:
+    # "leia a planilha" não deve carregar a tool de escrita. "excel " com
+    # espaço no fim evita casar "excelente" (o _casa compara início de palavra).
+    termos_planilha = ("planilha", "xlsx", "csv", "excel ")
+    verbos_planilha = (
+        "cri", "mont", "ger", "faz", "fac", "export", "salv",
+        "convert", "transform", "organiz", "preench", "atualiz",
+    )
+    if (
+        any(t in texto_lower for t in termos_planilha)
+        and any(v in texto_lower for v in verbos_planilha)
+    ):
+        adicionar("criar_planilha")
 
     # MCP: os schemas continuam no registry, porém só entram no payload
     # quando o serviço correspondente aparece no pedido, e refinado por
