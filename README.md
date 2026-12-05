@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="AILA — assistente pessoal com voz, memória e ferramentas próprias" width="100%">
+<img src="docs/assets/Banner.png" alt="AILA — assistente pessoal com voz, memória e ferramentas próprias" width="100%">
 
 **Assistente pessoal com loop próprio, voz em tempo real e memória de longo prazo.**
 Python 3.12 · FastAPI + WebSocket · MCP nativo · Windows
