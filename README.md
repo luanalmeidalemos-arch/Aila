@@ -34,6 +34,7 @@ Três pilares:
 <img src="docs/assets/Inicial.png" alt="Tela inicial" width="85%"><br>
 <sub><b>Tela inicial</b> — porta de entrada em <code>localhost:8000</code></sub>
 <br>
+<br>
 <img src="docs/assets/chat-texto.png" alt="Chat por texto" width="85%"><br>
 <sub><b>Chat por texto</b> — histórico e chamadas de ferramenta visíveis</sub>
 
