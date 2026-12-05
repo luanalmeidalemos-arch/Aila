@@ -15,9 +15,9 @@ Python 3.12 · FastAPI + WebSocket · MCP nativo · Windows
 
 ---
 
-## O que é a AILA
+# O que é a AILA
 
-# AILA — Assistente Inteligente Local Adaptativa
+## AILA — Assistente Inteligente Local Adaptativa
 
 A AILA é um projeto de assistente pessoal inteligente, desenvolvido para funcionar na máquina do próprio usuário, com foco em autonomia, personalização e adaptação contínua.
 
@@ -48,7 +48,7 @@ Construir uma assistente pessoal que não apenas responda ao que o usuário perg
 
 **A proposta da AILA é evoluir de uma assistente que executa comandos para uma inteligência pessoal que aprende, se adapta e acompanha seu usuário.**
 
-Três pilares:
+Por enquanto estamos em três pilares:
 
 | Pilar | Como funciona |
 |---|---|
