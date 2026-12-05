@@ -1,14 +1,7 @@
 """
-tools/aprovacao_tools.py — Re-export de core.autorizacao (compatibilidade).
-As functions reais e schemas vivem em core.autorizacao.py.
+tools/aprovacao_tools.py — Schemas e delegadores de core.autorizacao.
+As funcoes reais vivem em core.autorizacao.py.
 """
-
-from core.autorizacao import (
-    confirmar as _confirmar,
-    AutorizacaoNecessaria,
-    MODO_OPERACAO,
-    definir_modo,
-)
 
 # Schemas (formato function-calling para a LLM)
 aprovar_tarefa_schema = {
