@@ -31,14 +31,17 @@ Três pilares:
 
 <div align="center">
 
-<img src="docs/assets/Inicial.png" alt="Tela inicial" width="49%"><br>
+<img src="docs/assets/Inicial.png" alt="Tela inicial" width="85%"><br>
 <sub><b>Tela inicial</b> — porta de entrada em <code>localhost:8000</code></sub>
-<img src="docs/assets/chat-texto.png" alt="Chat por texto" width="49%"><br>
+<br>
+<img src="docs/assets/chat-texto.png" alt="Chat por texto" width="85%"><br>
 <sub><b>Chat por texto</b> — histórico e chamadas de ferramenta visíveis</sub>
 
-<img src="docs/assets/chat-voz.png" alt="Chat por voz" width="49%"><br>
+<br>
+<img src="docs/assets/chat-voz.png" alt="Chat por voz" width="85%"><br>
 <sub><b>Chat por voz</b> — captura no navegador e resposta falada</sub>
-<img src="docs/assets/terminal.png" alt="Terminal" width="49%"><br>
+<br>
+<img src="docs/assets/terminal.png" alt="Terminal" width="85%"><br>
 <sub><b>Terminal</b> — o mesmo loop agêntico, sem navegador</sub>
 
 </div>
@@ -47,9 +50,10 @@ Três pilares:
 
 <div align="center">
 
-<img src="docs/assets/rota-briefing.png" alt="Rota de briefing" width="49%"><br>
+<img src="docs/assets/rota-briefing.png" alt="Rota de briefing" width="85%"><br>
 <sub><b>Briefing</b> — o que a AILA precisa ter à mão</sub>
-<img src="docs/assets/rota-projetos.png" alt="Rota de projetos" width="49%"><br>
+<br>
+<img src="docs/assets/rota-projetos.png" alt="Rota de projetos" width="85%"><br>
 <sub><b>Projetos</b> — seus projetos salvos</sub>
 
 </div>
