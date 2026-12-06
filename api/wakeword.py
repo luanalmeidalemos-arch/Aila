@@ -457,10 +457,10 @@ async def websocket_wakeword(websocket: WebSocket) -> None:
                 "detection_latency_ms": detection_latency_ms,
             })
             if task is not None and not task.done():
-                await asyncio.wait({task}, timeout=0.35)
+                await asyncio.wait({task}, timeout=0.1)
             await run_in_threadpool(detector.reset)
             await run_in_threadpool(stt.reset)
-            await _send_state(websocket, "continue", "Interrompida. Estou ouvindo voce.")
+            await _send_state(websocket, "continue", "")
             barge_preroll.clear()
             if recognized_transcript:
                 recognized = " ".join(recognized_transcript.split())
