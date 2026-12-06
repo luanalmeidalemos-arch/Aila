@@ -88,3 +88,4 @@ experiments/
 .pytest_cache/
 .vscode/
 .idea/
+*.code-workspace
