@@ -21,6 +21,14 @@
     let currentMode = "wake";
     let streamedAudio = null;
     let activeTurnId = null;
+    let sessionConversationId = null;
+    let expectedConversationId = null;
+    let conversationHandshake = null;
+    let reconnectTimer = null;
+    let reconnectStableTimer = null;
+    let reconnectAttempts = 0;
+    let manualStopRequested = false;
+    let starting = false;
     let turnWatchdog = null;
     let estadoRetornoTimer = null;
     let lastVadMetricsAt = 0;
@@ -156,8 +164,12 @@
         clearTimeout(turnWatchdog);
         turnWatchdog = null;
         control("resume", turnId === null ? {} : { turn_id: turnId });
+        await Promise.resolve(window.AILAInterface?.refreshVoiceConversation?.(sessionConversationId)).catch(error => {
+            console.warn("[AILA] não consegui atualizar o histórico após voz:", error);
+        });
         await new Promise(resolve => setTimeout(resolve, 120));
         if (active && expectedGeneration === generation) {
+            if (activeTurnId === null) window.AILAInterface?.setVoiceTurnBusy?.(false);
             transmitAudio = true;
             worklet?.port.postMessage({ type: "start" });
             startMicAnalysis();
@@ -183,6 +195,8 @@
             `estimated_candidate_to_stop_ms=${detectionLatencyMs == null ? "n/a" : (detectionLatencyMs + stopLatencyMs).toFixed(1)}`
         );
         if (notifyServer) control("barge_in", { turn_id: turnId });
+        Promise.resolve(window.AILAInterface?.refreshVoiceConversation?.(sessionConversationId)).catch(() => {});
+        window.AILAInterface?.setVoiceTurnBusy?.(false);
         setStatus("Interrompida — estou ouvindo você...");
     }
 
@@ -205,9 +219,24 @@
         currentMode = "continue";
         limparAudioProgressivo(`falha: ${reason}`);
         control("barge_in", { turn_id: turnId });
+        Promise.resolve(window.AILAInterface?.refreshVoiceConversation?.(sessionConversationId)).catch(() => {});
+        window.AILAInterface?.setVoiceTurnBusy?.(false);
         setAilaState("erro", "falha-na-resposta-de-voz");
         voltarAEstadoDeEscuta();
         setStatus(`A resposta em áudio falhou: ${reason} A escuta foi retomada.`);
+    }
+
+    function programarReconexao(conversationId) {
+        if (manualStopRequested || !conversationId || reconnectAttempts >= 3 || reconnectTimer) return;
+        const expectedGeneration = generation;
+        reconnectAttempts += 1;
+        const delay = Math.min(1000 * reconnectAttempts, 4000);
+        setStatus(`Reconectando à conversa atual em ${Math.ceil(delay / 1000)} s...`);
+        reconnectTimer = window.setTimeout(async () => {
+            reconnectTimer = null;
+            if (manualStopRequested || active || generation !== expectedGeneration) return;
+            await start(conversationId, { reconnect: true });
+        }, delay);
     }
 
     function waitForSocketOpen(ws, expectedGeneration) {
@@ -223,19 +252,30 @@
             }, { once: true });
             ws.addEventListener("close", event => {
                 clearTimeout(timeout);
+                const detail = event.reason || `código ${event.code}`;
+                if (conversationHandshake?.socket === ws) conversationHandshake.reject(new Error(detail));
                 if (active && expectedGeneration === generation) {
-                    const detail = event.reason || `codigo ${event.code}${event.code === 1006 ? " (conexao interrompida sem fechamento WebSocket)" : ""}`;
                     console.error("[AILA] WebSocket de voz fechado:", { code: event.code, reason: event.reason });
                     setStatus(`Conexao de escuta encerrada: ${detail}.`);
                     setAilaState("erro", "conexao-de-voz-encerrada");
+                    const conversationId = sessionConversationId;
                     stop(false);
+                    if (event.code === 1008) {
+                        manualStopRequested = true;
+                        setStatus(/autoriz/i.test(detail)
+                            ? "A autenticação da escuta contínua foi rejeitada. Recarregue a interface e tente novamente."
+                            : `A conversa não está disponível para voz: ${detail}. Selecione ou crie outra conversa.`);
+                    } else {
+                        programarReconexao(conversationId);
+                    }
                 }
             }, { once: true });
         });
     }
 
-    async function start() {
-        if (active) return;
+    async function start(requestedConversationId = null, { reconnect = false } = {}) {
+        if (starting) return false;
+        if (active) return sessionConversationId === requestedConversationId;
         if (window.AILAInterface?.isPushToTalkActive()) {
             setStatus("Conclua ou cancele a gravação manual antes de ligar a escuta contínua.");
             return;
@@ -249,7 +289,30 @@
             return;
         }
 
+        let conversationId = requestedConversationId;
+        try {
+            conversationId = conversationId || await window.AILAInterface?.ensureVoiceConversation?.();
+        } catch (error) {
+            setStatus(`Não consegui preparar a conversa de voz: ${error.message}`);
+            return false;
+        }
+        if (!conversationId) {
+            setStatus("Selecione ou crie uma conversa antes de ligar a escuta contínua.");
+            return false;
+        }
+        if (!reconnect) {
+            manualStopRequested = false;
+            reconnectAttempts = 0;
+            clearTimeout(reconnectStableTimer);
+            reconnectStableTimer = null;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+        sessionConversationId = conversationId;
+        expectedConversationId = conversationId;
+
         active = true;
+        starting = true;
         const currentGeneration = ++generation;
         setAilaState("ouvindo", "inicio-da-escuta-continua");
         setButton(true, true);
@@ -280,18 +343,38 @@
             await context.audioWorklet.addModule("/chat/pcm-worklet.js?v=1");
 
             const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-            const url = `${protocol}//${location.host}/api/voice/wake`;
+            const url = `${protocol}//${location.host}/api/voice/wake?conversation_id=${encodeURIComponent(conversationId)}`;
             socket = new WebSocket(url, ["aila-wake-v1", `aila-token.${TOKEN}`]);
+            const currentSocket = socket;
             socket.binaryType = "arraybuffer";
-            socket.addEventListener("message", handleServerMessage);
+            socket.addEventListener("message", event => {
+                if (currentGeneration !== generation || currentSocket !== socket) return;
+                handleServerMessage(event, currentGeneration, currentSocket);
+            });
             socket.addEventListener("error", event => console.error("[AILA] erro no WebSocket de voz:", event));
+            const handshake = aguardarConfirmacaoConversa(currentSocket, currentGeneration, conversationId);
             await waitForSocketOpen(socket, currentGeneration);
+            if (!active || currentGeneration !== generation) return;
+            await handshake;
+            if (!active || currentGeneration !== generation) return;
+            clearTimeout(reconnectStableTimer);
+            reconnectStableTimer = null;
+            if (reconnect) {
+                reconnectStableTimer = window.setTimeout(() => {
+                    if (active && currentGeneration === generation) reconnectAttempts = 0;
+                }, 30000);
+            } else {
+                reconnectAttempts = 0;
+            }
+            await Promise.resolve(window.AILAInterface?.refreshVoiceConversation?.(conversationId)).catch(error => {
+                console.warn("[AILA] não consegui restaurar o histórico ao iniciar a voz:", error);
+            });
             if (!active || currentGeneration !== generation) return;
             const mimeType = "audio/mpeg";
             const mseSupported = Boolean(window.MediaSource?.isTypeSupported?.(mimeType));
             const audioSupported = Boolean(new Audio().canPlayType(mimeType));
             control("client_ready", {
-                version: "wake-stream-13",
+                version: "wake-stream-14",
                 mime_type: mimeType,
                 mse_supported: mseSupported,
                 audio_supported: audioSupported,
@@ -300,7 +383,7 @@
                 auto_gain_control: micProcessingSettings.autoGainControl ?? null,
             });
             console.info("[AILA] cliente de voz pronto:", {
-                version: "wake-stream-13", mimeType, mseSupported, audioSupported,
+                version: "wake-stream-14", mimeType, mseSupported, audioSupported,
             });
 
             worklet = new AudioWorkletNode(context, "aila-pcm16", {
@@ -338,22 +421,73 @@
             const trackName = microphoneTrack?.label || "microfone padrão";
             setStatus(`Microfone: ${trackName}${settings.sampleRate ? ` (${settings.sampleRate} Hz)` : ""}. Carregando modelos locais...`);
             setButton(true, false);
+            starting = false;
         } catch (error) {
+            if (currentGeneration !== generation) return false;
+            starting = false;
+            const autenticacaoInvalida = /autoriz|autentica/i.test(error.message || "");
+            const indisponivel = /conversa.*(arquivada|não encontrada|inexistente)|não encontrada/i.test(error.message || "");
             const message = error.name === "NotAllowedError"
                 ? "Permita o acesso ao microfone para usar a escuta contínua."
-                : `Não consegui iniciar a escuta contínua: ${error.message}`;
+                : autenticacaoInvalida
+                    ? "A autenticação da escuta contínua foi rejeitada. Recarregue a interface e tente novamente."
+                : indisponivel
+                    ? `Esta conversa não está disponível: ${error.message}. Selecione ou crie outra conversa.`
+                    : `Não consegui iniciar a escuta contínua: ${error.message}`;
             stop(false);
             setAilaState("erro", "falha-ao-iniciar-escuta-continua");
             setStatus(message);
+            if (/conectar|WebSocket|esgotado/i.test(error.message || "")) programarReconexao(conversationId);
+            return false;
         }
+        return active && sessionConversationId === conversationId;
     }
 
-    function handleServerMessage(event) {
+    function aguardarConfirmacaoConversa(ws, expectedGeneration, expectedConversationId) {
+        return new Promise((resolve, reject) => {
+            const timer = window.setTimeout(() => {
+                if (conversationHandshake?.socket === ws) conversationHandshake = null;
+                reject(new Error("O servidor não confirmou a conversa da sessão de voz."));
+            }, 10000);
+            conversationHandshake = {
+                socket: ws,
+                generation: expectedGeneration,
+                conversationId: expectedConversationId,
+                resolve: () => { clearTimeout(timer); conversationHandshake = null; resolve(true); },
+                reject: error => { clearTimeout(timer); conversationHandshake = null; reject(error); },
+            };
+        });
+    }
+
+    function handleServerMessage(event, expectedGeneration, currentSocket) {
+        if (expectedGeneration !== generation || currentSocket !== socket) return;
         let data;
         try {
             data = JSON.parse(event.data);
         } catch (_) {
             setStatus("O servidor enviou uma resposta inválida.");
+            return;
+        }
+
+        if (data.type === "conversation") {
+            const handshake = conversationHandshake;
+            if (!handshake || handshake.socket !== currentSocket || handshake.generation !== expectedGeneration) return;
+            if (data.conversation_id !== handshake.conversationId) {
+                const error = new Error("O servidor vinculou a escuta contínua a outra conversa.");
+                handshake.reject(error);
+                setStatus(error.message);
+                stop(false);
+                return;
+            }
+            sessionConversationId = data.conversation_id;
+            expectedConversationId = data.conversation_id;
+            handshake.resolve();
+            return;
+        }
+        if (data.conversation_id && data.conversation_id !== sessionConversationId) {
+            setStatus("Evento de voz descartado: pertence a outra conversa.");
+            setAilaState("erro", "id-de-conversa-incompativel");
+            stop(false);
             return;
         }
 
@@ -473,6 +607,11 @@
             if (data.turn_id === activeTurnId) {
                 const reason = data.message || "erro de streaming";
                 console.error(`[AILA] falha no fluxo de resposta turn=${data.turn_id}: ${reason}`);
+                if (/arquiv|conversa.*(não encontrada|inexistente)|404|409/i.test(reason)) {
+                    setStatus("Esta conversa foi arquivada ou excluída. Desliguei a escuta contínua; selecione ou crie outra conversa.");
+                    stop();
+                    return;
+                }
                 falhaDeReproducao(streamedAudio, `O fluxo da resposta foi interrompido: ${reason}`);
             }
             return;
@@ -505,6 +644,7 @@
     function iniciarTurno(data) {
         limparAudioProgressivo("novo turno");
         activeTurnId = data.turn_id;
+        window.AILAInterface?.setVoiceTurnBusy?.(true);
         atualizarWatchdogTurno(data.turn_id);
         lastVadMetricsAt = 0;
         currentMode = "processing";
@@ -951,7 +1091,16 @@
     }
 
     function stop(sendStop = true) {
+        if (sendStop) {
+            manualStopRequested = true;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+            clearTimeout(reconnectStableTimer);
+            reconnectStableTimer = null;
+            reconnectAttempts = 0;
+        }
         if (!active && !stream && !socket && !context) return;
+        conversationHandshake?.reject(new Error("Sessão de voz encerrada."));
         const wasActive = active;
         active = false;
         transmitAudio = false;
@@ -962,6 +1111,7 @@
         clearTimeout(estadoRetornoTimer);
         estadoRetornoTimer = null;
         generation += 1;
+        starting = false;
         if (sendStop && socket?.readyState === WebSocket.OPEN) control("stop");
         worklet?.port.postMessage({ type: "pause" });
         stopMicAnalysis();
@@ -979,15 +1129,48 @@
         analyserSink = null;
         socket = null;
         context = null;
+        window.AILAInterface?.setVoiceTurnBusy?.(false);
         setButton(false);
         if (wasActive && sendStop) setAilaState("ociosa", "escuta-continua-desligada");
         if (sendStop && wasActive) setStatus("Escuta contínua desligada.");
+    }
+
+    async function switchConversation(conversationId) {
+        if (!conversationId || window.AILAInterface?.isVoiceTurnBusy?.()) return false;
+        if (activeTurnId !== null) return false;
+        if (!active) {
+            const wasReconnecting = Boolean(reconnectTimer);
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+            reconnectAttempts = 0;
+            manualStopRequested = false;
+            sessionConversationId = conversationId;
+            expectedConversationId = conversationId;
+            if (wasReconnecting) return await start(conversationId, { reconnect: true });
+            return true;
+        }
+        if (sessionConversationId === conversationId) return true;
+        if (starting) return false;
+        const previousConversationId = sessionConversationId;
+        stop(false);
+        const connected = await start(conversationId);
+        if (!connected) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+            sessionConversationId = previousConversationId;
+            expectedConversationId = previousConversationId;
+            return false;
+        }
+        return true;
     }
 
     button?.addEventListener("click", () => active ? stop() : start());
     window.addEventListener("pagehide", () => stop());
     window.AILAWakeMode = {
         get active() { return active; },
+        get reconnecting() { return Boolean(reconnectTimer); },
+        get conversationId() { return sessionConversationId; },
+        switchConversation,
         stop,
     };
 })();

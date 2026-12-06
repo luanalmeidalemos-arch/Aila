@@ -45,14 +45,34 @@ def contexto_para_llm(self, **kwargs) -> list:
     return anexar_contexto_tempo(contexto, timestamp)
 
 class History:
-    def __init__(self):
-        # Caminho compartilhado para o arquivo de histórico
-        self.history_file = os.path.abspath(
+    def __init__(self, conversation_id: str = None, store=None, history_file=None):
+        """Carrega o histórico legado ou uma conversa SQLite específica.
+
+        O modo legado permanece como padrão para terminal, API e voz até a
+        camada de requisições passar explicitamente um ``conversation_id``.
+        """
+        self.conversation_id = conversation_id
+        self.store = store
+        if conversation_id is not None:
+            if self.store is None:
+                from memory.conversations import ConversationStore
+                self.store = ConversationStore()
+            conversa = self.store.get_conversation(conversation_id)
+            if conversa is None:
+                from memory.conversations import ConversationNotFound
+                raise ConversationNotFound(conversation_id)
+
+        # Caminho legado compartilhado, preservado para chamadas sem ID.
+        self.history_file = os.path.abspath(history_file) if history_file else os.path.abspath(
             os.path.join(os.path.dirname(os.path.dirname(__file__)), "memory", "history.json")
         )
-        
-        # Carrega histórico existente ou cria novo
-        self.messages = self._carregar_historico()
+
+        # Carrega somente a conversa explicitamente selecionada, se houver.
+        self.messages = (
+            self.store.get_messages(conversation_id)
+            if conversation_id is not None else self._carregar_historico()
+        )
+        self._sqlite_persisted_count = len(self.messages)
         # Estado transitório: nunca é serializado no history.json.
         self.contexto_tempo_turno = None
         self.turno_id = None
@@ -74,8 +94,16 @@ class History:
                 return []
         return []
 
-    def _salvar_historico(self):
-        """Salva o histórico no arquivo JSON compartilhado."""
+    def _salvar_historico(self, *, append: bool = False):
+        """Persiste no SQLite associado ou, no modo legado, no arquivo JSON."""
+        if getattr(self, "conversation_id", None) is not None:
+            if append and len(self.messages) == self._sqlite_persisted_count + 1:
+                self.store.save_messages(self.conversation_id, self.messages[-1:])
+                self._sqlite_persisted_count += 1
+            else:
+                self.store.save_messages(self.conversation_id, self.messages, replace=True)
+                self._sqlite_persisted_count = len(self.messages)
+            return
         try:
             os.makedirs(os.path.dirname(self.history_file), exist_ok=True)
             mensagens_salvas = []
@@ -93,9 +121,24 @@ class History:
 
     def add_user(self, content: str):
         self.messages.append({"role": "user", "content": content})
-        self._salvar_historico()
+        self._salvar_historico(append=True)
 
     def add_assistant(self, message):
+        if getattr(self, "conversation_id", None) is not None:
+            if hasattr(message, "model_dump"):
+                try:
+                    msg_dict = message.model_dump(mode="json", exclude_none=True)
+                except TypeError:
+                    msg_dict = message.model_dump(exclude_none=True)
+            elif isinstance(message, dict):
+                msg_dict = dict(message)
+            else:
+                msg_dict = None
+            if isinstance(msg_dict, dict):
+                self.messages.append(msg_dict)
+                self._salvar_historico(append=True)
+                return
+
         # Salva apenas campos universais entre providers.
         # Evita persistir reasoning_content e outros metadados específicos.
         if hasattr(message, "model_dump"):
@@ -135,7 +178,7 @@ class History:
                 msg_dict["tool_calls"] = dados["tool_calls"]
 
         self.messages.append(msg_dict)
-        self._salvar_historico()
+        self._salvar_historico(append=True)
 
     def add_tool_result(self, tool_call_id: str, name: str, content):
         # Garante que o resultado da tool seja compatível com APIs como DeepSeek
@@ -144,7 +187,8 @@ class History:
         elif not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False, default=str)
 
-        content = _limitar_tool_para_armazenamento(content, name)
+        if getattr(self, "conversation_id", None) is None:
+            content = _limitar_tool_para_armazenamento(content, name)
 
         self.messages.append(
             {
@@ -155,7 +199,7 @@ class History:
             }
         )
 
-        self._salvar_historico()
+        self._salvar_historico(append=True)
 
     def remover_campos_especificos_provider(self) -> int:
         """Remove metadados incompatíveis já salvos por outros providers."""
@@ -181,6 +225,23 @@ class History:
 
     def as_list(self):
         return self.messages
+
+    @classmethod
+    def for_conversation(cls, conversation_id: str, store=None):
+        """Build a History bound to exactly one persisted conversation."""
+        return cls(conversation_id=conversation_id, store=store)
+
+    def remove_last(self):
+        """Remove and persist the last message (used by failed LLM turns)."""
+        if not self.messages:
+            return None
+        removed = self.messages.pop()
+        self._salvar_historico()
+        return removed
+
+    def persist(self):
+        """Persist in-place message edits made by adapters such as voice output."""
+        self._salvar_historico()
 
 
     def contexto_para_llm(self, **kwargs) -> list:

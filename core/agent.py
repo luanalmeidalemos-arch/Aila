@@ -849,8 +849,8 @@ class Agent:
         self.history = History()
         self.modo = modo
         self.autorizacao_pendente = None  # dict com {acao, caminho, conteudo, pergunta}
+        self._autorizacoes_por_conversa = {}
         self.fala = False  # voz DESLIGADA no boot; liga via comando 'falar'
-        self._linha_locais = ""  # [LOCAIS] do turno (so na copia enviada a LLM)
         definir_modo(modo)
         # Carrega ferramentas MCP no boot (registry faz retry: 3 tentativas, 2s).
         # Garante que Gmail/Figma/etc estejam disponíveis ANTES da 1ª chamada à LLM.
@@ -860,31 +860,76 @@ class Agent:
         except Exception as e:
             _log.warning("Falha ao carregar MCP no boot: %s", type(e).__name__)
 
-    def _contexto_llm(self, instrucoes_adicionais: str = None, timestamp_turno: str = None):
+    def _contexto_llm(
+        self, instrucoes_adicionais: str = None, timestamp_turno: str = None,
+        history: History = None, linha_locais: str = "",
+    ):
         """
         Monta o contexto limitado para a LLM e loga métricas no terminal.
         A hora atual é colada na última mensagem do usuário SÓ nesta cópia
         (o histórico salvo não muda).
         """
-        timestamp_turno = timestamp_turno or self.history.contexto_tempo_turno
-        ctx = self.history.contexto_para_llm(contexto_tempo=timestamp_turno)
+        history = history or self.history
+        timestamp_turno = timestamp_turno or history.contexto_tempo_turno
+        ctx = history.contexto_para_llm(contexto_tempo=timestamp_turno)
         if instrucoes_adicionais and ctx and ctx[0].get("role") == "system":
             ctx[0] = dict(ctx[0])
             ctx[0]["content"] = (
                 str(ctx[0].get("content") or "")
                 + "\n\n---\n\n" + instrucoes_adicionais
             )
-        if self._linha_locais:
+        if linha_locais:
             for i in range(len(ctx) - 1, -1, -1):
                 if ctx[i].get("role") == "user":
                     conteudo = ctx[i].get("content")
                     if isinstance(conteudo, str):
                         ctx[i] = dict(ctx[i])
-                        ctx[i]["content"] = conteudo + "\n" + self._linha_locais
+                        ctx[i]["content"] = conteudo + "\n" + linha_locais
                     break
         serialized = json.dumps(ctx, ensure_ascii=False)
         _log.debug("contexto montado: mensagens=%d chars=%d tokens_estimados=%d", len(ctx), len(serialized), _estimar_tokens(serialized))
         return ctx
+
+    def _contexto_execucao(self, history, linha_locais, instrucoes_adicionais=None,
+                           timestamp_turno=None):
+        """Build context while tolerating legacy test/custom overrides."""
+        metodo = self._contexto_llm
+        if getattr(metodo, "__func__", None) is not Agent._contexto_llm:
+            return metodo(instrucoes_adicionais) if instrucoes_adicionais else metodo()
+        return metodo(
+            instrucoes_adicionais, timestamp_turno,
+            history=history, linha_locais=linha_locais,
+        )
+
+    def _authorization_key(self, history: History):
+        if history is self.history:
+            return "__legacy__"
+        return getattr(history, "conversation_id", None) or f"history:{id(history)}"
+
+    def _get_pending_authorization(self, history: History):
+        if history is self.history:
+            return self.autorizacao_pendente
+        return self._autorizacoes_por_conversa.get(self._authorization_key(history))
+
+    def _set_pending_authorization(self, history: History, pending):
+        if history is self.history:
+            self.autorizacao_pendente = pending
+            return
+        key = self._authorization_key(history)
+        if pending is None:
+            self._autorizacoes_por_conversa.pop(key, None)
+        else:
+            self._autorizacoes_por_conversa[key] = pending
+
+    def limpar_historico(self, history: History = None):
+        """Clear one selected history and its pending authorization state."""
+        history = history or self.history
+        history.limpar()
+        self._set_pending_authorization(history, None)
+
+    def limpar_estado_conversa(self, conversation_id: str):
+        """Discard transient state for a conversation that was archived/deleted."""
+        self._autorizacoes_por_conversa.pop(conversation_id, None)
 
     def _exibir_resposta(self, resposta: str):
         """Imprime a resposta no terminal (sem tags de voz) e, se a voz estiver
@@ -897,7 +942,8 @@ class Agent:
             except Exception as e:
                 _log.error("falha ao falar resposta: %s", type(e).__name__)
 
-    def step(self, user_input: str, instrucoes_adicionais: str = None) -> str:
+    def step(self, user_input: str, instrucoes_adicionais: str = None,
+             history: History = None) -> str:
         """
         Processa uma mensagem do usuário.
         
@@ -910,25 +956,27 @@ class Agent:
         Obs.: o texto devolvido pode conter tags de voz ([yawns], [whispers]...).
         Quem exibir isso numa tela deve passar por core.tts.remover_tags().
         """
+        history = history or self.history
+
         # --- Tratamento de resposta de autorização pendente ---
-        if self.autorizacao_pendente is not None:
-            return self._processar_resposta_autorizacao(user_input)
+        if self._get_pending_authorization(history) is not None:
+            return self._processar_resposta_autorizacao(user_input, history=history)
         
         # --- Fluxo normal do chat ---
         timestamp_turno = contexto_tempo()
         turno_id = current_turn_id() if current_turn_id() != "-" else uuid.uuid4().hex[:8]
-        self.history.contexto_tempo_turno = timestamp_turno
-        self.history.turno_id = turno_id
-        self.history.iteracao_turno = 0
+        history.contexto_tempo_turno = timestamp_turno
+        history.turno_id = turno_id
+        history.iteracao_turno = 0
         # "fala baixinho" / "pode falar normal" ligam/desligam o modo sussurro
         _atualizar_modo_voz(user_input)
-        self._linha_locais = linha_contexto_locais(user_input)
+        linha_locais = linha_contexto_locais(user_input)
 
-        self.history.add_user(user_input)
+        history.add_user(user_input)
 
         # Seleciona somente as tools relevantes para esta mensagem.
         # O catálogo completo continua registrado e executável normalmente.
-        tools_ativas = _selecionar_tools(user_input, self.history.messages)
+        tools_ativas = _selecionar_tools(user_input, history.messages)
 
         # Trava do loop de tools deste turno (teto de iterações + repetição).
         guarda = _GuardaLoop()
@@ -937,7 +985,7 @@ class Agent:
         iteracao = 0
         while True:
             iteracao += 1
-            self.history.iteracao_turno = iteracao
+            history.iteracao_turno = iteracao
             _emitir(_passo_inicio(iteracao))
             finalidade = _finalidade_chat_texto(iteracao)
             # Passou do teto: chama a LLM SEM tools e força a resposta final.
@@ -947,25 +995,25 @@ class Agent:
             try:
                 with contexto_turno_llm(turno_id, iteracao, finalidade):
                     message = self.llm.chat(
-                        self._contexto_llm(instrucoes_adicionais, timestamp_turno),
+                        self._contexto_execucao(history, linha_locais, instrucoes_adicionais, timestamp_turno),
                         tools=tools_da_chamada
                     )
             except ToolUseFailedError:
                 try:
                     with contexto_turno_llm(turno_id, iteracao, finalidade):
                         message = self.llm.chat(
-                            self._contexto_llm(instrucoes_adicionais, timestamp_turno), tools=None
+                            self._contexto_execucao(history, linha_locais, instrucoes_adicionais, timestamp_turno), tools=None
                         )
                 except (ToolUseFailedError, LimiteTokensError) as e:
-                    self.history.messages.pop()
+                    history.remove_last()
                     return str(e)
             except LimiteTokensError as e:
-                self.history.messages.pop()
+                history.remove_last()
                 return str(e)
 
             if not message.tool_calls:
                 if (message.content or "").strip():
-                    self.history.add_assistant(message)
+                    history.add_assistant(message)
                     return message.content
                 # Resposta vazia (finish_reason=length ou conteúdo nulo):
                 # não grava assistant vazio no histórico, tenta uma vez com
@@ -973,18 +1021,18 @@ class Agent:
                 try:
                     with contexto_turno_llm(turno_id, iteracao + 1, "retry resposta vazia"):
                         retry = self.llm.chat(
-                            self._contexto_llm(instrucoes_adicionais, timestamp_turno),
+                            self._contexto_execucao(history, linha_locais, instrucoes_adicionais, timestamp_turno),
                             tools=None,
                             max_tokens=16384,
                         )
                     if (retry.content or "").strip():
-                        self.history.add_assistant(retry)
+                        history.add_assistant(retry)
                         return retry.content
                 except (ToolUseFailedError, LimiteTokensError):
                     pass
                 return AVISO_RESPOSTA_VAZIA
 
-            self.history.add_assistant(message)
+            history.add_assistant(message)
 
             # --- Execução das tools com captura de AutorizacaoNecessaria ---
             for indice, call in enumerate(message.tool_calls):
@@ -993,7 +1041,7 @@ class Agent:
                 try:
                     args = json.loads(call.function.arguments or "{}")
                 except json.JSONDecodeError:
-                    self.history.add_tool_result(
+                    history.add_tool_result(
                         call.id,
                         call.function.name,
                         "Erro: os argumentos da ferramenta não são um JSON válido. Tente de novo."
@@ -1004,7 +1052,7 @@ class Agent:
                 bloqueio = guarda.bloqueio(call.function.name, args)
                 if bloqueio:
                     _log.warning("trava de loop: %s", call.function.name)
-                    self.history.add_tool_result(call.id, call.function.name, bloqueio)
+                    history.add_tool_result(call.id, call.function.name, bloqueio)
                     continue
 
                 _passo_atual = eventos.novo_id()
@@ -1030,7 +1078,7 @@ class Agent:
                     )
 
                     # Fecha corretamente a tool atual no histórico
-                    self.history.add_tool_result(
+                    history.add_tool_result(
                         call.id,
                         call.function.name,
                         "CANCELADA_PELO_USUARIO: execução interrompida manualmente."
@@ -1039,7 +1087,7 @@ class Agent:
                     # Se a LLM tiver chamado outras tools no mesmo bloco,
                     # fecha também as que ainda não começaram.
                     for chamada_restante in message.tool_calls[indice + 1:]:
-                        self.history.add_tool_result(
+                        history.add_tool_result(
                             chamada_restante.id,
                             chamada_restante.function.name,
                             "CANCELADA_PELO_USUARIO: execução cancelada antes de iniciar."
@@ -1053,7 +1101,7 @@ class Agent:
                 except AutorizacaoNecessaria as e:
                     _status_tool = "autorizacao"
                     # A tool precisa de autorização — salva pendente e pergunta
-                    self.autorizacao_pendente = {
+                    self._set_pending_authorization(history, {
                         "acao": e.acao,
                         "caminho": e.caminho,
                         "conteudo": e.conteudo,
@@ -1061,9 +1109,9 @@ class Agent:
                         "tool_args": args,
                         "tool_call_id": call.id,
                         "pergunta": e.pergunta,
-                    }
+                    })
                     # Adiciona no histórico uma tool result indicando pendência
-                    self.history.add_tool_result(
+                    history.add_tool_result(
                         call.id,
                         call.function.name,
                         f"AUTORIZAÇÃO_PENDENTE: {e.pergunta}"
@@ -1072,7 +1120,7 @@ class Agent:
                     # DeepSeek exige uma resposta para TODOS os tool_calls
                     # criados pelo assistant.
                     for chamada_restante in message.tool_calls[indice + 1:]:
-                        self.history.add_tool_result(
+                        history.add_tool_result(
                             chamada_restante.id,
                             chamada_restante.function.name,
                             "NÃO_EXECUTADA: outra ferramenta está aguardando autorização do usuário."
@@ -1091,9 +1139,10 @@ class Agent:
                                         id=_passo_atual,
                                         duracao_ms=_duracao_ms(_tool_started)))
                 guarda.registrar(call.function.name, args, result)
-                self.history.add_tool_result(call.id, call.function.name, result)
+                history.add_tool_result(call.id, call.function.name, result)
 
-    def stream_step(self, user_input: str, cancel_event=None, instrucoes_adicionais: str = None):
+    def stream_step(self, user_input: str, cancel_event=None, instrucoes_adicionais: str = None,
+                    history: History = None):
         """Gera texto incremental e encerra o consumo do provedor quando cancelado.
 
         CONTRATO PRESERVADO: yield apenas `str`. A voz contínua (api/voice.py)
@@ -1101,13 +1150,13 @@ class Agent:
         """
         for item in self._stream_turno(
             user_input, cancel_event=cancel_event,
-            instrucoes_adicionais=instrucoes_adicionais,
+            instrucoes_adicionais=instrucoes_adicionais, history=history,
         ):
             if isinstance(item, str):
                 yield item
 
     def stream_step_eventos(self, user_input: str, cancel_event=None,
-                           instrucoes_adicionais: str = None):
+                           instrucoes_adicionais: str = None, history: History = None):
         """Generator completo: `str` (texto da LLM) + `dict` (passo de tool).
 
         Quem consome PRECISA tratar os dois tipos. Usado só pelo SSE do chat
@@ -1115,27 +1164,29 @@ class Agent:
         """
         yield from self._stream_turno(
             user_input, cancel_event=cancel_event,
-            instrucoes_adicionais=instrucoes_adicionais, com_eventos=True,
+            instrucoes_adicionais=instrucoes_adicionais, com_eventos=True, history=history,
         )
 
     def _stream_turno(self, user_input: str, cancel_event=None,
-                      instrucoes_adicionais: str = None, com_eventos: bool = False):
+                      instrucoes_adicionais: str = None, com_eventos: bool = False,
+                      history: History = None):
         """Núcleo do streaming: yield `str` (fragmento) e, se `com_eventos`,
         também `dict` `{"tipo": "passo", ...}` de core/eventos.py."""
         if cancel_event is not None and cancel_event.is_set():
             return
-        if self.autorizacao_pendente is not None:
-            yield self.step(user_input, instrucoes_adicionais=instrucoes_adicionais)
+        history = history or self.history
+        if self._get_pending_authorization(history) is not None:
+            yield self.step(user_input, instrucoes_adicionais=instrucoes_adicionais, history=history)
             return
 
         timestamp_turno = contexto_tempo()
         turno_id = current_turn_id() if current_turn_id() != "-" else uuid.uuid4().hex[:8]
-        self.history.contexto_tempo_turno = timestamp_turno
-        self.history.turno_id = turno_id
-        self.history.iteracao_turno = 0
+        history.contexto_tempo_turno = timestamp_turno
+        history.turno_id = turno_id
+        history.iteracao_turno = 0
         _atualizar_modo_voz(user_input)
-        self._linha_locais = linha_contexto_locais(user_input)
-        self.history.add_user(user_input)
+        linha_locais = linha_contexto_locais(user_input)
+        history.add_user(user_input)
         emitir_passos = bool(com_eventos and eventos.ligado())
         # Sinal de vida ANTES de montar contexto/selecionar tools: o 1º token
         # pode demorar segundos e a tela precisa mostrar algo já.
@@ -1143,7 +1194,7 @@ class Agent:
             passo_entrada = _passo_inicio(1)
             _emitir(passo_entrada)
             yield passo_entrada
-        tools_ativas = _selecionar_tools(user_input, self.history.messages)
+        tools_ativas = _selecionar_tools(user_input, history.messages)
         apos_tools = False
         _abertura_feita = False
 
@@ -1153,7 +1204,7 @@ class Agent:
         iteracao = 0
         while cancel_event is None or not cancel_event.is_set():
             iteracao += 1
-            self.history.iteracao_turno = iteracao
+            history.iteracao_turno = iteracao
             if emitir_passos and iteracao > 1:
                 # O loop só repete depois de executar tools: "Repensando com o resultado".
                 passo_retomada = _passo_inicio(iteracao)
@@ -1171,8 +1222,7 @@ class Agent:
                 )
                 with contexto_turno_llm(turno_id, iteracao, finalidade_log):
                     stream = self.llm.chat_stream(
-                        self._contexto_llm(instrucoes_adicionais)
-                        if instrucoes_adicionais else self._contexto_llm(),
+                        self._contexto_execucao(history, linha_locais, instrucoes_adicionais),
                         tools=tools_da_chamada,
                     )
             except ToolUseFailedError:
@@ -1182,8 +1232,7 @@ class Agent:
                 )
                 with contexto_turno_llm(turno_id, iteracao, finalidade_retry):
                     stream = self.llm.chat_stream(
-                        self._contexto_llm(instrucoes_adicionais)
-                        if instrucoes_adicionais else self._contexto_llm(),
+                        self._contexto_execucao(history, linha_locais, instrucoes_adicionais),
                         tools=None,
                     )
 
@@ -1222,13 +1271,13 @@ class Agent:
             if interrompido or (cancel_event is not None and cancel_event.is_set()):
                 partial = "".join(conteudo)
                 if partial:
-                    self.history.add_assistant({"role": "assistant", "content": partial})
+                    history.add_assistant({"role": "assistant", "content": partial})
                 return
 
             if not tool_calls:
                 final = "".join(conteudo)
                 if final.strip():
-                    self.history.add_assistant({"role": "assistant", "content": final})
+                    history.add_assistant({"role": "assistant", "content": final})
                     return
                 # Resposta vazia: não grava nada no histórico e tenta uma vez
                 # com teto maior, sem tools e interrompível. Vazio de novo -> avisa.
@@ -1236,8 +1285,7 @@ class Agent:
                 try:
                     with contexto_turno_llm(turno_id, iteracao, "retry resposta vazia sem tools"):
                         retry_stream = self.llm.chat_stream(
-                            self._contexto_llm(instrucoes_adicionais)
-                            if instrucoes_adicionais else self._contexto_llm(),
+                            self._contexto_execucao(history, linha_locais, instrucoes_adicionais),
                             tools=None,
                             max_tokens=16384,
                         )
@@ -1262,10 +1310,10 @@ class Agent:
                     final = ""
                 if cancel_event is not None and cancel_event.is_set():
                     if final.strip():
-                        self.history.add_assistant({"role": "assistant", "content": final})
+                        history.add_assistant({"role": "assistant", "content": final})
                     return
                 if final.strip():
-                    self.history.add_assistant({"role": "assistant", "content": final})
+                    history.add_assistant({"role": "assistant", "content": final})
                     return
                 yield AVISO_RESPOSTA_VAZIA
                 return
@@ -1273,7 +1321,7 @@ class Agent:
             if cancel_event is not None and cancel_event.is_set():
                 partial = "".join(conteudo)
                 if partial:
-                    self.history.add_assistant({"role": "assistant", "content": partial})
+                    history.add_assistant({"role": "assistant", "content": partial})
                 return
 
             calls = [
@@ -1282,12 +1330,12 @@ class Agent:
                 }}
                 for _, item in sorted(tool_calls.items())
             ]
-            self.history.add_assistant({"role": "assistant", "content": "", "tool_calls": calls})
+            history.add_assistant({"role": "assistant", "content": "", "tool_calls": calls})
             apos_tools = True
             for indice, call in enumerate(calls):
                 if cancel_event is not None and cancel_event.is_set():
                     for restante in calls[indice:]:
-                        self.history.add_tool_result(
+                        history.add_tool_result(
                             restante["id"], restante["function"]["name"],
                             "NÃO EXECUTADA: resposta de voz interrompida pelo usuário.",
                         )
@@ -1298,7 +1346,7 @@ class Agent:
                 try:
                     args = json.loads(call["function"]["arguments"] or "{}")
                 except json.JSONDecodeError:
-                    self.history.add_tool_result(
+                    history.add_tool_result(
                         call["id"], call["function"]["name"],
                         "Erro: os argumentos da ferramenta não são um JSON válido. Tente de novo.",
                     )
@@ -1308,7 +1356,7 @@ class Agent:
                 bloqueio = guarda.bloqueio(call["function"]["name"], args)
                 if bloqueio:
                     _log.warning("trava de loop: %s", call["function"]["name"])
-                    self.history.add_tool_result(call["id"], call["function"]["name"], bloqueio)
+                    history.add_tool_result(call["id"], call["function"]["name"], bloqueio)
                     continue
 
                 _passo_atual = eventos.novo_id()
@@ -1338,14 +1386,14 @@ class Agent:
                                     record_tool(tool_name, (time.monotonic() - _tool_started) * 1000)
                 except AutorizacaoNecessaria as error:
                     _status_tool = "autorizacao"
-                    self.autorizacao_pendente = {
+                    self._set_pending_authorization(history, {
                         "acao": error.acao, "caminho": error.caminho,
                         "conteudo": error.conteudo, "tool_name": call["function"]["name"],
                         "tool_args": args, "tool_call_id": call["id"], "pergunta": error.pergunta,
-                    }
-                    self.history.add_tool_result(call["id"], call["function"]["name"], f"AUTORIZAÇÃO_PENDENTE: {error.pergunta}")
+                    })
+                    history.add_tool_result(call["id"], call["function"]["name"], f"AUTORIZAÇÃO_PENDENTE: {error.pergunta}")
                     for restante in calls[indice + 1:]:
-                        self.history.add_tool_result(restante["id"], restante["function"]["name"], "NÃO EXECUTADA: outra ferramenta está aguardando autorização do usuário.")
+                        history.add_tool_result(restante["id"], restante["function"]["name"], "NÃO EXECUTADA: outra ferramenta está aguardando autorização do usuário.")
                     # o evento de fim deste passo sai no `finally` abaixo
                     yield f"🔒 {error.pergunta}\n\n*Responda* **sim** *para autorizar ou* **não** *para cancelar.*"
                     return
@@ -1365,9 +1413,9 @@ class Agent:
                         _emitir(passo_fim)
                         yield passo_fim
                 guarda.registrar(call["function"]["name"], args, result)
-                self.history.add_tool_result(call["id"], call["function"]["name"], result)
+                history.add_tool_result(call["id"], call["function"]["name"], result)
 
-    def _processar_resposta_autorizacao(self, resposta: str) -> str:
+    def _processar_resposta_autorizacao(self, resposta: str, history: History = None) -> str:
         """
         Processa a resposta do usuário para uma autorização pendente.
         
@@ -1375,22 +1423,23 @@ class Agent:
         NÃO re-executar a tool — isso causaria loop infinito. Em vez disso,
         chamar ativar_projeto() para ativar o modo projeto aprovado.
         """
+        history = history or self.history
         resp = resposta.strip().lower()
         
         # Respostas positivas
         if resp in ("sim", "s", "ok", "pode", "pode ser", "yes", "y", 
                      "autorizo", "autorizado", "confirma", "confirmo", "confirmar"):
             
-            pend = self.autorizacao_pendente
+            pend = self._get_pending_authorization(history)
             
             # --- CASO ESPECIAL: aprovar_projeto ---
             # Se o usuário confirmar a aprovação do projeto, NÃO re-executar
             # a tool aprovar_tarefa (que levantaria AutorizacaoNecessaria de novo).
             # Em vez disso, ativar o projeto diretamente.
             if pend.get("acao") == "aprovar_projeto":
-                self.autorizacao_pendente = None
+                self._set_pending_authorization(history, None)
                 ativar_projeto()
-                self.history.add_user(resposta)
+                history.add_user(resposta)
                 return (
                     "✅ Plano aprovado pelo usuário. Prossiga com todas as ações "
                     "descritas SEM pedir confirmação individual para cada uma. "
@@ -1398,7 +1447,7 @@ class Agent:
                 )
             
             # --- FLUXO NORMAL: aprovação individual ---
-            self.autorizacao_pendente = None
+            self._set_pending_authorization(history, None)
             
             # Re-executa a tool com os mesmos argumentos (agora sem o _confirmar bloquear)
             # (definir_modo já vem do import do topo do módulo)
@@ -1409,7 +1458,7 @@ class Agent:
                     result = execute_tool(pend["tool_name"], pend["tool_args"])
                 finally:
                     record_tool(pend["tool_name"], (time.monotonic() - _tool_started) * 1000)
-                self.history.add_user(resposta)
+                history.add_user(resposta)
 
                 # A tool_call original já foi encerrada no histórico como
                 # AUTORIZAÇÃO_PENDENTE. Agora registramos a execução autorizada
@@ -1419,7 +1468,7 @@ class Agent:
                     f"{result}"
                 )
 
-                self.history.add_assistant({
+                history.add_assistant({
                     "role": "assistant",
                     "content": resultado_texto
                 })
@@ -1434,14 +1483,14 @@ class Agent:
                 # A tool_call original já foi encerrada como AUTORIZAÇÃO_PENDENTE,
                 # então aqui registramos apenas uma mensagem normal informando
                 # que a execução autorizada foi interrompida.
-                self.history.add_user(resposta)
+                history.add_user(resposta)
 
                 resultado_texto = (
                     f"🛑 Execução de '{pend['tool_name']}' "
                     f"cancelada com segurança."
                 )
 
-                self.history.add_assistant({
+                history.add_assistant({
                     "role": "assistant",
                     "content": resultado_texto
                 })
@@ -1459,12 +1508,12 @@ class Agent:
         # Respostas negativas
         if resp in ("não", "nao", "n", "no", "cancelar", "negar", "não pode",
                      "depois", "cancela", "nope"):
-            self.autorizacao_pendente = None
-            self.history.add_user(resposta)
+            self._set_pending_authorization(history, None)
+            history.add_user(resposta)
             return "❌ Ação cancelada pelo usuário."
         
         # Resposta ambígua - reforça a pergunta
-        pend = self.autorizacao_pendente
+        pend = self._get_pending_authorization(history)
         return (
             f"❓ Não entendi se autoriza.\n\n"
             f"{pend['pergunta']}\n\n"

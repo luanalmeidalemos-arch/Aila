@@ -144,6 +144,9 @@ def _replace_voice_history_text(history, history_start, spoken_text):
     for message in reversed(messages[history_start:]):
         if isinstance(message, dict) and message.get("role") == "assistant":
             message["content"] = spoken_text
+            persist = getattr(history, "persist", None)
+            if callable(persist):
+                persist()
             return True
     return False
 
@@ -171,16 +174,22 @@ async def streaming_resposta(
     transcript: str,
     continuous_voice: bool = False,
     generation_id=None,
+    conversation_id: str = None,
     stt_completed_at=None,
     speech_received_at=None,
 ):
     """Emite texto e chunks TTS em paralelo; cancelamento interrompe o consumo da LLM."""
     from config import ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID
-    import router as router_module
+    try:
+        import router as router_module
+    except ModuleNotFoundError:
+        from api import router as router_module
     from core.tts import MODELO_PADRAO, SIMILARITY, _preparar_texto
     from core.llm_client import contexto_request_llm, finalidade_llm
 
     aila = router_module.get_aila()
+    store = router_module.get_conversation_store()
+    conversation = router_module.resolve_voice_conversation(conversation_id, store=store)
     loop = asyncio.get_running_loop()
     llm_events = asyncio.Queue(maxsize=32)
     output_events = asyncio.Queue(maxsize=32)
@@ -195,13 +204,16 @@ async def streaming_resposta(
     spoken_history_text = [""]
     spoken_history_lock = threading.Lock()
     metrics = {"first_llm_token": None, "llm_text_done": None}
+    active_history = [None]
 
     def replace_history_with_spoken_text(history_start):
         if not voice_limit_cancel.is_set():
             return
         with spoken_history_lock:
             spoken_text = spoken_history_text[0]
-        _replace_voice_history_text(aila.history, history_start, spoken_text)
+        history = active_history[0]
+        if history is not None:
+            _replace_voice_history_text(history, history_start, spoken_text)
 
     def mark_voice_limit(spoken_text):
         with spoken_history_lock:
@@ -213,6 +225,7 @@ async def streaming_resposta(
         update_turn(chars_gerados=generated_chars, chars_falados=len(spoken_text), cortada_por_limite=True)
 
     def tag(event):
+        event["conversation_id"] = conversation["id"]
         if generation_id is not None:
             event["generation_id"] = generation_id
         return event
@@ -247,13 +260,18 @@ async def streaming_resposta(
                 with router_module._AGENT_LOCK:
                     if cancel.is_set():
                         return
-                    history_start = len(aila.history.messages)
+                    active_conversation, history = router_module.open_conversation_history(
+                        conversation["id"], store=store, modality="voice"
+                    )
+                    active_history[0] = history
+                    history_start = len(history.messages)
                     mark_time("stream_start")
                     with finalidade_llm("resposta final"):
                         stream = aila.stream_step(
                             transcript,
                             cancel_event=cancel,
                             instrucoes_adicionais=router_module._ler_instrucoes_voz(),
+                            history=history,
                         )
                         try:
                             for fragment in stream:
@@ -282,10 +300,13 @@ async def streaming_resposta(
                         answer = "".join(full_text)
                     metrics["llm_text_done"] = time.monotonic()
                     update_turn(chars_gerados=len(answer), chars_falados=len(remover_tags(answer)))
+                    router_module._atualizar_titulo_inicial(
+                        store, active_conversation, transcript
+                    )
                     if not put_from_thread(("llm_done", {"text": answer})):
                         return
                     context_snapshot = [
-                        dict(message) for message in aila.history.contexto_para_llm()
+                        dict(message) for message in history.contexto_para_llm()
                     ]
             # The action classifier may make another provider request. Do not hold
             # the shared agent lock while it waits, so a later turn can proceed.
@@ -301,6 +322,7 @@ async def streaming_resposta(
                         answer,
                         priorizar_contexto=continuous_voice,
                         contexto_snapshot=context_snapshot,
+                        history=history,
                     )
             if not cancel.is_set():
                 put_from_thread(("done", {"text": answer, "action": action}))

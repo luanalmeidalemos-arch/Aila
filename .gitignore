@@ -59,6 +59,7 @@ memory/history*.json
 memory/backups_history/
 memory/ultimo_sync.txt
 memory/inventario_arquivos.json
+data/conversations.db*
 
 # Sandbox (lixo de teste, pode conter env.txt com variáveis)
 sandbox/*
