@@ -127,6 +127,10 @@ A interface é uma página só, com rotas trocadas por botão no menu superior:
 | **Projetos** | Projetos salvos. |
 | **Casa** | Dispositivos da casa via Home Assistant. |
 
+### Conversas isoladas
+
+Na interface web, cada conversa é uma sessão independente: histórico, chamadas de ferramenta e contexto ficam isolados por conversa. Trocar de conversa não mistura assuntos, e o histórico completo de cada uma é gravado em `data/conversations.db` (SQLite), sem os limites de contexto do modelo. Na prática, dá para manter meses de conversas separadas — cada tema na sua própria conversa, sem que uma contamine a outra.
+
 ## Como o ciclo funciona
 
 ```
@@ -158,6 +162,7 @@ aila-agente/
 ├── agents/                  # subagentes + registry + prompts
 ├── tools/                   # ferramentas nativas
 ├── api/                     # servidor FastAPI + frontend (chat/)
+├── data/                    # banco de conversas (conversations.db)
 ├── audio/                   # captura e streaming de áudio
 ├── memory/                   # memória de curto/longo prazo e sincronização
 ├── services/                # serviços auxiliares
@@ -373,7 +378,7 @@ Depois abra `http://localhost:8000`.
 
 ## Memória e conhecimento
 
-Notas vivem em `segundo_cerebro/CONHECIMENTO-IA`. Pessoas, projetos, curiosidades e registros de conversa são criados e atualizados via MCP do Obsidian, seguindo o template de cada tipo. A pasta `memory/` guarda o histórico operacional de curto e longo prazo, e `sincronizar_memoria` varre a raiz do projeto para manter o inventário atualizado.
+Notas vivem em `segundo_cerebro/CONHECIMENTO-IA`. Pessoas, projetos, curiosidades e registros de conversa são criados e atualizados via MCP do Obsidian, seguindo o template de cada tipo. A pasta `memory/` guarda o histórico operacional de curto e longo prazo, e `sincronizar_memoria` varre a raiz do projeto para manter o inventário atualizado. Já `data/conversations.db` guarda cada conversa da interface web como sessão isolada, com as mensagens completas e sem corte de contexto.
 
 ## Solução de problemas
 

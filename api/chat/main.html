@@ -106,13 +106,15 @@
   /* ── Sidebar ─────────────────────────────── */
   .sidebar{
     width:var(--sidebar-w);
+    min-height:0;
     flex-shrink:0;
+    overflow-y:auto;
     background: linear-gradient(180deg, #060f14 0%, #031014 100%);
     border-right:1px solid var(--border);
     padding:40px 28px;
     display:flex;
     flex-direction:column;
-    gap:36px;
+    gap:24px;
     position:relative;
     z-index:100;
     transition:width 0.28s ease,padding 0.28s ease,border-color 0.28s ease;
@@ -141,6 +143,120 @@
     flex-direction:column;
     gap:10px;
   }
+  .conversation-panel{
+    display:flex;
+    flex:1 1 auto;
+    flex-direction:column;
+    min-height:140px;
+    min-width:0;
+    overflow:hidden;
+    border-top:1px solid var(--border);
+    padding-top:18px;
+  }
+  .sidebar:not(.chat-route) .conversation-panel{display:none;}
+  .conversation-panel-head{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    margin-bottom:12px;
+  }
+  .conversation-panel-title{
+    margin:0;
+    color:var(--muted);
+    font-size:11px;
+    font-weight:700;
+    letter-spacing:.18em;
+    text-transform:uppercase;
+  }
+  .conversation-new{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    width:100%;
+    min-height:42px;
+    padding:9px 12px;
+    border:1px solid rgba(140,226,240,.25);
+    border-radius:12px;
+    background:rgba(140,226,240,.08);
+    color:var(--accent);
+    font:600 14px var(--font-main);
+    cursor:pointer;
+    transition:background .18s,border-color .18s,transform .18s;
+  }
+  .conversation-new:hover:not(:disabled){background:rgba(140,226,240,.14);border-color:rgba(140,226,240,.48);}
+  .conversation-new:active:not(:disabled){transform:scale(.985);}
+  .conversation-list{
+    display:flex;
+    flex:1 1 auto;
+    flex-direction:column;
+    gap:5px;
+    min-height:0;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    padding:1px 3px 8px 0;
+    scrollbar-width:thin;
+    scrollbar-color:rgba(140,226,240,.24) transparent;
+  }
+  .conversation-list::-webkit-scrollbar{width:5px;}
+  .conversation-list::-webkit-scrollbar-thumb{border-radius:4px;background:rgba(140,226,240,.24);}
+  .conversation-row{
+    display:flex;
+    align-items:center;
+    gap:3px;
+    min-width:0;
+    padding:3px;
+    border:1px solid transparent;
+    border-radius:11px;
+    transition:background .18s,border-color .18s;
+  }
+  .conversation-row:hover{background:rgba(255,255,255,.035);}
+  .conversation-row.selected{background:rgba(140,226,240,.09);border-color:rgba(140,226,240,.19);}
+  .conversation-open{
+    flex:1 1 auto;
+    min-width:0;
+    overflow:hidden;
+    padding:9px 8px;
+    border:0;
+    border-radius:8px;
+    background:transparent;
+    color:rgba(244,249,251,.84);
+    font:400 13px/1.35 var(--font-main);
+    text-align:left;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    cursor:pointer;
+  }
+  .conversation-row.selected .conversation-open{color:var(--accent);}
+  .conversation-open:focus-visible,.conversation-action:focus-visible,.conversation-new:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .conversation-actions{display:flex;flex:0 0 auto;gap:1px;}
+  .conversation-action{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    width:29px;
+    height:29px;
+    padding:0;
+    border:0;
+    border-radius:7px;
+    background:transparent;
+    color:var(--muted);
+    font:16px/1 var(--font-main);
+    cursor:pointer;
+    opacity:.65;
+    transition:background .18s,color .18s,opacity .18s;
+  }
+  .conversation-row:hover .conversation-action,.conversation-row.selected .conversation-action{opacity:1;}
+  .conversation-action:hover:not(:disabled){background:rgba(255,255,255,.08);color:var(--text);}
+  .conversation-action.delete:hover:not(:disabled){background:rgba(255,110,120,.12);color:#ff9ca3;}
+  .conversation-empty{
+    margin:8px 4px;
+    color:var(--muted);
+    font-size:12px;
+    line-height:1.5;
+  }
+  .conversation-empty[hidden]{display:none;}
+  .conversation-panel button:disabled{opacity:.42;cursor:wait;}
   .menu-btn{
     display:flex;
     align-items:center;
@@ -310,6 +426,9 @@
   .voice-cancel:hover:not(:disabled){background:rgba(190,55,65,.2);border-color:rgba(255,120,120,.75);}
   .voice-cancel:disabled{opacity:.55;cursor:wait;}
   .voice-cancel[hidden]{display:none;}
+  .voice-reset{padding:8px 12px;border:1px solid var(--border);border-radius:999px;background:rgba(255,255,255,.035);color:var(--muted);font:500 12px var(--font-main);cursor:pointer;}
+  .voice-reset:hover:not(:disabled){border-color:rgba(140,226,240,.5);color:var(--text);}
+  .voice-reset:disabled{opacity:.5;cursor:wait;}
   .voice-mic{font-size:20px;}
   .voice-status{min-height:20px;margin:0;color:var(--muted);font-size:13px;line-height:1.45;}
   .voice-log:empty{display:none;}
@@ -911,6 +1030,8 @@
       box-shadow:14px 0 40px rgba(0,0,0,0.5);
     }
     .sidebar.open{left:0;}
+    .conversation-panel{min-height:120px;}
+    .conversation-action{opacity:1;width:32px;height:32px;}
     .page.menu-recolhido .sidebar{
       width:280px;
       padding:32px 24px;
@@ -988,6 +1109,16 @@
       <button class="menu-btn" id="rota-casa" title="Casa — dispositivos da sua casa (Home Assistant)">Casa</button>
       <button class="menu-btn" id="rota-luan" title="Luan — área pessoal">Luan</button>
     </nav>
+    <section class="conversation-panel" aria-labelledby="conversation-panel-title">
+      <div class="conversation-panel-head">
+        <h2 class="conversation-panel-title" id="conversation-panel-title">Conversas recentes</h2>
+        <button class="conversation-new" id="conversation-new" type="button">
+          <span aria-hidden="true">＋</span><span>Nova conversa</span>
+        </button>
+      </div>
+      <div class="conversation-list" id="conversation-list" role="list" aria-label="Conversas"></div>
+      <p class="conversation-empty" id="conversation-empty" hidden>Nenhuma conversa salva ainda.</p>
+    </section>
   </aside>
 
   <main class="main">
@@ -1030,6 +1161,7 @@
             <span class="voice-button-label" id="wake-toggle-label">Escuta desligada</span>
           </button>
           <button class="voice-cancel" id="voice-cancel" type="button" aria-label="Cancelar gravação" title="Cancelar gravação" hidden>×</button>
+          <button class="voice-reset" id="voice-reset" type="button">Nova conversa de voz</button>
         </div>
         <p id="voice-status" role="status" aria-live="polite">Grave uma fala ou ligue a escuta contínua: diga “AILA” e depois fale.</p>
         <div class="voice-log" id="voice-log" aria-live="polite"></div>
@@ -1092,7 +1224,7 @@
 
 <div class="toast" id="toast"></div>
 <script src="/chat/grafo.js?v=21"></script>
-<script src="/chat/script.js?v=30"></script>
-<script src="/chat/wake-mode.js?v=13"></script>
+<script src="/chat/script.js?v=32"></script>
+<script src="/chat/wake-mode.js?v=15"></script>
 </body>
 </html>

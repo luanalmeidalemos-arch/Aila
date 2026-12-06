@@ -9,7 +9,7 @@
 // Antes: cache-first em todo JS, o que travava versões antigas
 // e exigia Ctrl+Shift+R para atualizar (corrigido em 05/12/2026).
 
-const CACHE = "aila-v42";
+const CACHE = "aila-v43";
 const OFFLINE = [
   "/chat/main.html",
   "/chat/manifest.webmanifest"

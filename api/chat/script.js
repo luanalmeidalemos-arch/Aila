@@ -38,6 +38,17 @@ const VOICE_TAGS = new Set([
 let messageHistory = [];
 let isWaitingForAuth = false;
 let authPromptMessage = null;
+const CONVERSATION_STORAGE_KEY = "aila.selectedConversationId";
+let selectedConversationId = null;
+let conversationItems = [];
+let conversationOffset = 0;
+let conversationHasMore = false;
+let conversationBusy = false;
+let voiceTurnBusy = false;
+let conversationReady = false;
+let conversationLoading = false;
+let conversationLoadGeneration = 0;
+let activeChatGeneration = 0;
 const MOSTRAR_TEXTO_RESPOSTA_VOZ = false;
 const ESTADOS_AILA = {
     ociosa: "Ociosa",
@@ -91,12 +102,21 @@ const voiceToggleLabel = document.getElementById("voice-toggle-label");
 const voiceCancel = document.getElementById("voice-cancel");
 const voiceStatus = document.getElementById("voice-status");
 const voiceLog = document.getElementById("voice-log");
+const voiceResetBtn = document.getElementById("voice-reset");
+const conversationListEl = document.getElementById("conversation-list");
+const conversationEmptyEl = document.getElementById("conversation-empty");
+const conversationNewBtn = document.getElementById("conversation-new");
 
 let voiceRecorder = null;
 let voiceStream = null;
 let voiceChunks = [];
 let voiceBusy = false;
 let cancelarAoPararVoz = false;
+let manualVoiceConversationId = null;
+let voiceConversationId = null;
+let manualVoicePlayer = null;
+let manualVoiceObjectUrl = null;
+let manualVoiceRetryButton = null;
 let voiceAudioContext = null;
 let pararAnaliseMicrofone = null;
 
@@ -130,8 +150,14 @@ function setEstado(novo, origemMotivo = "desconhecida") {
 }
 
 window.AILAInterface = {
-    isPushToTalkActive: () => voiceRecorder?.state === "recording" || voiceBusy,
+    isPushToTalkActive: () => voiceRecorder?.state === "recording" || voiceBusy || voiceTurnBusy,
     setEstado,
+    getSelectedConversationId: () => selectedConversationId,
+    isVoiceTurnBusy: () => voiceTurnBusy,
+    ensureConversation: () => garantirConversaSelecionada(),
+    ensureVoiceConversation: () => garantirConversaVoz(),
+    setVoiceTurnBusy: value => setVoiceTurnBusy(value),
+    refreshVoiceConversation: async id => id === voiceConversationId,
 };
 setEstado("ociosa", "inicializacao");
 
@@ -442,6 +468,20 @@ function definirEstadoBotaoVoz({ gravando = false, ocupado = false, texto } = {}
     }
 }
 
+function limparReproducaoVozManual() {
+    manualVoiceRetryButton?.remove();
+    manualVoiceRetryButton = null;
+    if (manualVoicePlayer) {
+        manualVoicePlayer.pause();
+        manualVoicePlayer.removeAttribute("src");
+        manualVoicePlayer.load();
+        manualVoicePlayer.remove();
+    }
+    manualVoicePlayer = null;
+    if (manualVoiceObjectUrl) URL.revokeObjectURL(manualVoiceObjectUrl);
+    manualVoiceObjectUrl = null;
+}
+
 function obterTipoGravacao() {
     if (!window.MediaRecorder?.isTypeSupported) return "";
     return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]
@@ -454,6 +494,7 @@ async function alternarModoVoz() {
         if (voiceStatus) voiceStatus.textContent = "Desligue a escuta contínua antes de iniciar uma gravação manual.";
         return;
     }
+    if (window.AILAWakeMode?.reconnecting) window.AILAWakeMode.stop();
 
     if (voiceRecorder?.state === "recording") {
         definirEstadoBotaoVoz({ ocupado: true, texto: "Enviando…" });
@@ -469,6 +510,16 @@ async function alternarModoVoz() {
         return;
     }
 
+    if (voiceTurnBusy || conversationBusy) return;
+    limparReproducaoVozManual();
+    try {
+        manualVoiceConversationId = await garantirConversaVoz();
+    } catch (erro) {
+        if (voiceStatus) voiceStatus.textContent = `Não consegui preparar a conversa: ${erro.message}`;
+        return;
+    }
+    setVoiceTurnBusy(true);
+
     // Retoma o contexto durante o gesto do usuário para respeitar a política do navegador.
     prepararContextoAudioVoz();
 
@@ -477,6 +528,7 @@ async function alternarModoVoz() {
         if (!document.getElementById("view-aila")?.classList.contains("active")) {
             voiceStream.getTracks().forEach(track => track.stop());
             voiceStream = null;
+            setVoiceTurnBusy(false);
             return;
         }
         const tipo = obterTipoGravacao();
@@ -500,6 +552,8 @@ async function alternarModoVoz() {
             voiceChunks = [];
             if (cancelarAoPararVoz) {
                 cancelarAoPararVoz = false;
+                manualVoiceConversationId = null;
+                setVoiceTurnBusy(false);
                 setEstado("ociosa", "gravacao-cancelada");
                 return;
             }
@@ -507,9 +561,11 @@ async function alternarModoVoz() {
                 setEstado("erro", "gravacao-vazia");
                 definirEstadoBotaoVoz({ texto: "Falar" });
                 if (voiceStatus) voiceStatus.textContent = "Não recebi áudio. Toque para tentar novamente.";
+                manualVoiceConversationId = null;
+                setVoiceTurnBusy(false);
                 return;
             }
-            processarAudioVoz(gravacao);
+            processarAudioVoz(gravacao, manualVoiceConversationId);
         }, { once: true });
         voiceRecorder.start();
         setEstado("ouvindo", "gravacao-manual");
@@ -521,6 +577,8 @@ async function alternarModoVoz() {
         voiceStream?.getTracks().forEach(track => track.stop());
         voiceStream = null;
         voiceRecorder = null;
+        manualVoiceConversationId = null;
+        setVoiceTurnBusy(false);
         setEstado("erro", "falha-ao-abrir-microfone");
         definirEstadoBotaoVoz({ texto: "Falar" });
         if (voiceStatus) {
@@ -590,7 +648,7 @@ async function converterGravacaoParaWav16k(gravacao) {
     return new Blob([wav], { type: "audio/wav" });
 }
 
-async function processarAudioVoz(gravacao) {
+async function processarAudioVoz(gravacao, expectedConversationId) {
     voiceBusy = true;
     setEstado("pensando", "processamento-de-audio");
     definirEstadoBotaoVoz({ ocupado: true, texto: "Processando…" });
@@ -609,17 +667,30 @@ async function processarAudioVoz(gravacao) {
             throw new Error("Nao consegui preparar o audio localmente. Verifique o suporte de audio do navegador e tente novamente.");
         }
 
-        const response = await fetch(`${API_BASE}/voice/chat`, {
-            method: "POST",
-            headers: {
-                "Authorization": `Bearer ${TOKEN}`,
-                "Content-Type": mime,
-                "X-Audio-Filename": `fala.${extensao}`,
-            },
-            body: audioEnvio,
-        });
+        const requestController = new AbortController();
+        const requestTimeout = window.setTimeout(() => requestController.abort(), 180000);
+        let response;
+        try {
+            response = await fetch(`${API_BASE}/voice/chat`, {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${TOKEN}`,
+                    "Content-Type": mime,
+                    "X-Audio-Filename": `fala.${extensao}`,
+                    "X-Conversation-ID": expectedConversationId,
+                },
+                body: audioEnvio,
+                signal: requestController.signal,
+            });
+        } finally {
+            clearTimeout(requestTimeout);
+        }
         const data = await response.json();
+        if (response.status === 401 || response.status === 403) throw new Error("Autenticação rejeitada pela API de voz. Recarregue a interface e tente novamente.");
         if (!response.ok || !data.ok) throw new Error(data.detail || "Falha ao processar a fala.");
+        if (!data.conversation_id || data.conversation_id !== expectedConversationId || expectedConversationId !== voiceConversationId) {
+            throw new Error("O servidor respondeu com uma conversa de voz diferente da sessão atual.");
+        }
 
         if (MOSTRAR_TEXTO_RESPOSTA_VOZ && data.resposta && voiceLog) {
             const entrada = document.createElement("div");
@@ -638,12 +709,17 @@ async function processarAudioVoz(gravacao) {
             console.log(`[AILA] áudio recebido: ${tamanhoBytes} bytes (${data.audio_base64.length} bytes em base64)`);
             const bytes = Uint8Array.from(atob(data.audio_base64), caractere => caractere.charCodeAt(0));
             const url = URL.createObjectURL(new Blob([bytes], { type: data.audio_mime_type || "audio/mpeg" }));
+            manualVoiceObjectUrl = url;
             const player = document.createElement("audio");
+            manualVoicePlayer = player;
             player.className = "voice-audio-player";
             player.controls = true;
             player.hidden = true;
             player.src = url;
             document.body.appendChild(player);
+            player.addEventListener("ended", () => {
+                if (manualVoicePlayer === player) limparReproducaoVozManual();
+            }, { once: true });
             acompanharAudioDaAila(player);
             if (voiceStatus) voiceStatus.textContent = "A AILA está respondendo por voz...";
             player.addEventListener("ended", () => setEstado("ociosa", "fim-do-audio"), { once: true });
@@ -656,7 +732,8 @@ async function processarAudioVoz(gravacao) {
                 if (voiceAudioContext && voiceAudioContext.state !== "running") await voiceAudioContext.resume();
                 setEstado("falando", "inicio-do-audio");
                 await player.play();
-                const erroMidia = await fimDaReproducao;
+                const fimComTempoLimite = promiseComTempoLimite(fimDaReproducao, 10 * 60 * 1000, "A reprodução de voz excedeu o tempo limite.");
+                const erroMidia = await fimComTempoLimite;
                 if (erroMidia instanceof Error) throw erroMidia;
             } catch (erroReproducao) {
                 console.warn("[AILA] reprodução falhou:", {
@@ -675,12 +752,14 @@ async function processarAudioVoz(gravacao) {
                             setEstado("falando", "reproducao-manual");
                             await player.play();
                             retryButton.remove();
+                            manualVoiceRetryButton = null;
                             if (voiceStatus) voiceStatus.textContent = "A AILA está respondendo por voz...";
                         } catch (erroRepeticao) {
                             console.warn("[AILA] reprodução manual também falhou:", erroRepeticao);
                             if (voiceStatus) voiceStatus.textContent = `Não foi possível reproduzir o áudio: ${erroRepeticao.message}`;
                         }
                     });
+                    manualVoiceRetryButton = retryButton;
                     voiceLog.appendChild(retryButton);
                 }
                 if (voiceStatus) voiceStatus.textContent = "Resposta pronta. Toque para permitir a reprodução de áudio.";
@@ -694,6 +773,9 @@ async function processarAudioVoz(gravacao) {
     } finally {
         window.CerebroVivo?.setAudioLevel?.(0);
         voiceBusy = false;
+        manualVoiceConversationId = null;
+        if (!manualVoiceRetryButton) limparReproducaoVozManual();
+        setVoiceTurnBusy(false);
         definirEstadoBotaoVoz({ texto: "Falar" });
         if (voiceStatus && !voiceStatus.textContent.startsWith("Não consegui") && !voiceStatus.textContent.startsWith("A resposta apareceu") && !voiceStatus.textContent.startsWith("Resposta pronta")) {
             voiceStatus.textContent = "Toque no botão para falar novamente.";
@@ -716,6 +798,8 @@ function cancelarGravacaoVoz() {
     }
     voiceStream?.getTracks().forEach(track => track.stop());
     voiceStream = null;
+    manualVoiceConversationId = null;
+    setVoiceTurnBusy(false);
     setEstado("ociosa", "gravacao-cancelada");
     definirEstadoBotaoVoz({ texto: "Falar" });
     if (voiceStatus) voiceStatus.textContent = "Gravação cancelada. O áudio não foi enviado.";
@@ -731,7 +815,7 @@ function showToast(msg) {
 
 // ── Botão Enviar funcional (acende quando tem mensagem) ────
 function setSendEnabled() {
-    sendBtn.disabled = !inputArea.value.trim();
+    sendBtn.disabled = !inputArea.value.trim() || !conversationReady || conversationBusy || conversationLoading;
 }
 
 function atualizarSaudacao() {
@@ -1140,6 +1224,7 @@ let viewAtual = "chat";
 function showView(nome) {
     if (!VIEWS.includes(nome)) return;
     viewAtual = nome;
+    sidebar?.classList.toggle("chat-route", nome === "chat");
 
     VIEWS.forEach(v => {
         const el = document.getElementById(`view-${v}`);
@@ -1154,7 +1239,6 @@ function showView(nome) {
     const chatEmBoasVindas = nome === "chat" && messageHistory.length === 0;
     if (nome !== "aila") {
         if (voiceRecorder?.state === "recording") cancelarGravacaoVoz();
-        window.AILAWakeMode?.stop();
     }
     ajustarLayoutInicialChat(chatEmBoasVindas);
     ajustarPosicaoGrafico(nome, chatEmBoasVindas);
@@ -1214,6 +1298,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const botaoTentarProjetos = document.getElementById("projetos-tentar");
     if (botaoTentarProjetos) botaoTentarProjetos.addEventListener("click", () => carregarProjetos(true));
     showView(viewAtual); // sincroniza o Cérebro Vivo com a rota inicial (chat)
+    inicializarConversas();
 
     // Mantém os stats da tela Início atualizados (o Cérebro Vivo
     // também faz polling do grafo a cada 60s)
@@ -1423,14 +1508,343 @@ function aplicarRespostaNaBolha(assistantNode, resposta) {
     }
 }
 
+function conversationApi(path, options = {}) {
+    const headers = { Authorization: `Bearer ${TOKEN}`, ...(options.headers || {}) };
+    if (options.body) headers["Content-Type"] = "application/json";
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
+    return fetch(`${API_BASE}${path}`, { ...options, headers, signal: options.signal || controller.signal }).then(async response => {
+        let data = {};
+        try { data = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(data.detail || `Erro HTTP ${response.status}`);
+        return data;
+    }).finally(() => clearTimeout(timeout));
+}
+
+function promiseComTempoLimite(promise, ms, mensagem) {
+    let timer;
+    return Promise.race([
+        promise,
+        new Promise((_, reject) => { timer = window.setTimeout(() => reject(new Error(mensagem)), ms); }),
+    ]).finally(() => clearTimeout(timer));
+}
+
+function salvarConversaSelecionada(id) {
+    selectedConversationId = id || null;
+    try {
+        if (selectedConversationId) localStorage.setItem(CONVERSATION_STORAGE_KEY, selectedConversationId);
+        else localStorage.removeItem(CONVERSATION_STORAGE_KEY);
+    } catch (_) {}
+}
+
+function setConversationBusy(value) {
+    conversationBusy = value;
+    if (conversationNewBtn) conversationNewBtn.disabled = value || voiceTurnBusy || conversationLoading || !conversationReady;
+    renderConversationList();
+    setSendEnabled();
+}
+
+function setVoiceTurnBusy(value) {
+    voiceTurnBusy = Boolean(value);
+    if (voiceResetBtn) voiceResetBtn.disabled = voiceTurnBusy;
+    renderConversationList();
+    setSendEnabled();
+}
+
+async function reiniciarConversaVoz() {
+    if (voiceTurnBusy) return;
+    if (!window.confirm("Iniciar uma nova conversa por voz? A conversa atual será arquivada.")) return;
+    const estavaAtiva = Boolean(window.AILAWakeMode?.active || window.AILAWakeMode?.reconnecting);
+    if (estavaAtiva && window.AILAWakeMode?.activeTurnId != null) return;
+    if (voiceResetBtn) voiceResetBtn.disabled = true;
+    try {
+        const data = await conversationApi("/voice/conversation/reset", { method: "POST" });
+        if (!data.conversation_id || data.conversation?.modality !== "voice") throw new Error("A API não retornou a nova conversa de voz.");
+        voiceConversationId = data.conversation_id;
+        manualVoiceConversationId = null;
+        if (voiceLog) voiceLog.replaceChildren();
+        if (estavaAtiva) {
+            const switched = await window.AILAWakeMode?.switchConversation?.(voiceConversationId);
+            if (!switched) showToast("A nova conversa foi criada; ligue novamente a escuta contínua.");
+        }
+        if (voiceStatus) voiceStatus.textContent = "Nova conversa por voz iniciada.";
+    } catch (error) {
+        showToast(`Não foi possível iniciar nova conversa de voz: ${error.message}`);
+    } finally {
+        if (voiceResetBtn) voiceResetBtn.disabled = voiceTurnBusy;
+    }
+}
+
+voiceResetBtn?.addEventListener("click", reiniciarConversaVoz);
+
+function upsertConversation(item) {
+    if (!item?.id) return;
+    conversationItems = [item, ...conversationItems.filter(row => row.id !== item.id)]
+        .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
+}
+
+function renderConversationList() {
+    if (!conversationListEl) return;
+    conversationListEl.replaceChildren();
+    conversationItems.forEach(item => {
+        const row = document.createElement("div");
+        row.className = `conversation-row${item.id === selectedConversationId ? " selected" : ""}`;
+        row.setAttribute("role", "listitem");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "conversation-open";
+        open.textContent = item.title || "Conversa";
+        open.title = item.title || "Conversa";
+        open.setAttribute("aria-current", item.id === selectedConversationId ? "page" : "false");
+        open.disabled = conversationBusy || !conversationReady || conversationLoading;
+        open.addEventListener("click", () => abrirConversa(item.id).catch(() => {}));
+        const actions = document.createElement("div");
+        actions.className = "conversation-actions";
+        const rename = document.createElement("button");
+        rename.type = "button";
+        rename.className = "conversation-action";
+        rename.textContent = "✎";
+        rename.title = "Renomear conversa";
+        rename.setAttribute("aria-label", `Renomear ${item.title || "conversa"}`);
+        rename.disabled = conversationBusy || conversationLoading || !conversationReady;
+        rename.addEventListener("click", () => renomearConversa(item));
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "conversation-action delete";
+        remove.textContent = "×";
+        remove.title = "Excluir conversa";
+        remove.setAttribute("aria-label", `Excluir ${item.title || "conversa"}`);
+        remove.disabled = conversationBusy || conversationLoading || !conversationReady;
+        remove.addEventListener("click", () => excluirConversa(item));
+        actions.append(rename, remove);
+        row.append(open, actions);
+        conversationListEl.appendChild(row);
+    });
+    if (conversationEmptyEl) conversationEmptyEl.hidden = conversationItems.length > 0;
+    if (conversationNewBtn) conversationNewBtn.disabled = conversationBusy || conversationLoading || !conversationReady;
+}
+
+async function atualizarListaConversas({ silencioso = false, reiniciar = true } = {}) {
+    if (conversationLoading) return;
+    conversationLoading = true;
+    try {
+        const offset = reiniciar ? 0 : conversationOffset;
+        const data = await conversationApi(`/conversations?limit=100&offset=${offset}`);
+        if (reiniciar) conversationItems = data.conversations || [];
+        else {
+            const existentes = new Set(conversationItems.map(item => item.id));
+            conversationItems.push(...(data.conversations || []).filter(item => !existentes.has(item.id)));
+        }
+        conversationOffset = offset + (data.conversations || []).length;
+        conversationHasMore = Boolean(data.has_more);
+        renderConversationList();
+    } catch (error) {
+        if (!silencioso) showToast(`Não foi possível carregar conversas: ${error.message}`);
+        throw error;
+    } finally {
+        conversationLoading = false;
+        renderConversationList();
+    }
+}
+
+async function obterHistoricoCompleto(id) {
+    let offset = 0;
+    let conversation = null;
+    const messages = [];
+    while (true) {
+        const data = await conversationApi(`/conversations/${encodeURIComponent(id)}?limit=500&offset=${offset}`);
+        conversation = data.conversation;
+        messages.push(...(data.messages || []));
+        offset += (data.messages || []).length;
+        if (!data.has_more) break;
+        if (!data.messages?.length) throw new Error("A paginação do histórico não avançou.");
+    }
+    return { conversation, messages };
+}
+
+function desenharHistorico(messages) {
+    messagesContainer.replaceChildren();
+    messageHistory = [];
+    isWaitingForAuth = false;
+    authPromptMessage = null;
+    for (const message of messages) {
+        const role = message.role;
+        const payload = message.payload && typeof message.payload === "object" ? message.payload : message;
+        const content = payload.content;
+        if (!(["user", "assistant"].includes(role)) || typeof content !== "string" || !content.trim()) continue;
+        messageHistory.push(payload);
+        const bubble = addMessage(role, content, false);
+        if (role === "assistant" && content.includes("🔒") && content.includes("Responda **sim**")) {
+            isWaitingForAuth = true;
+            bubble.classList.add("auth-prompt");
+            authPromptMessage = bubble;
+        }
+    }
+    ajustarLayoutInicialChat(messageHistory.length === 0);
+    if (isWaitingForAuth) setEstado("autorizacao", "historico-conversa");
+    scrollToBottom();
+}
+
+async function abrirConversa(id, { silencioso = false } = {}) {
+    if (conversationBusy || !id) return false;
+    const generation = ++conversationLoadGeneration;
+    conversationLoading = true;
+    renderConversationList();
+    setSendEnabled();
+    try {
+        const result = await obterHistoricoCompleto(id);
+        if (generation !== conversationLoadGeneration) return false;
+        if (result.conversation?.status !== "active") throw new Error("Esta conversa está arquivada e não pode ser continuada.");
+        salvarConversaSelecionada(id);
+        upsertConversation(result.conversation);
+        desenharHistorico(result.messages);
+        showView("chat");
+        renderConversationList();
+        return true;
+    } catch (error) {
+        if (!silencioso) showToast(`Não foi possível abrir a conversa: ${error.message}`);
+        throw error;
+    } finally {
+        if (generation === conversationLoadGeneration) {
+            conversationLoading = false;
+            renderConversationList();
+            setSendEnabled();
+        }
+    }
+}
+
+async function criarConversa({ mostrar = true } = {}) {
+    if (conversationLoading) throw new Error("Aguarde a operação atual de conversas terminar.");
+    conversationLoading = true;
+    renderConversationList();
+    setSendEnabled();
+    try {
+        const data = await conversationApi("/conversations", { method: "POST", body: JSON.stringify({ title: "Nova conversa" }) });
+        const item = data.conversation;
+        upsertConversation(item);
+        salvarConversaSelecionada(item.id);
+        desenharHistorico([]);
+        renderConversationList();
+        if (mostrar) showView("chat");
+        return item;
+    } finally {
+        conversationLoading = false;
+        renderConversationList();
+        setSendEnabled();
+    }
+}
+
+async function garantirConversaSelecionada() {
+    if (!conversationReady) throw new Error("O histórico ainda está carregando.");
+    if (selectedConversationId) return selectedConversationId;
+    const conversation = await criarConversa({ mostrar: false });
+    return conversation.id;
+}
+
+async function garantirConversaVoz() {
+    if (voiceConversationId) return voiceConversationId;
+    const data = await conversationApi("/voice/conversation");
+    if (!data.conversation_id || data.conversation?.modality !== "voice") throw new Error("A API não retornou uma conversa de voz válida.");
+    voiceConversationId = data.conversation_id;
+    return voiceConversationId;
+}
+
+async function atualizarHistoricoAposVoz(id) {
+    if (!id || id !== selectedConversationId) return false;
+    const estavaNoFim = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight < 80;
+    const scrollAnterior = messagesContainer.scrollTop;
+    const result = await obterHistoricoCompleto(id);
+    if (result.conversation?.status !== "active") {
+        showToast("Esta conversa foi arquivada ou excluída. Selecione ou crie outra conversa para continuar por voz.");
+        window.AILAWakeMode?.stop?.();
+        return false;
+    }
+    if (id !== selectedConversationId) return false;
+    await atualizarListaConversas({ silencioso: true }).catch(() => {});
+    upsertConversation(result.conversation);
+    desenharHistorico(result.messages);
+    if (!estavaNoFim) messagesContainer.scrollTop = scrollAnterior;
+    renderConversationList();
+    return true;
+}
+
+async function renomearConversa(item) {
+    if (conversationBusy) return;
+    const title = window.prompt("Nome da conversa", item.title || "");
+    if (title === null || !title.trim() || title.trim() === item.title) return;
+    try {
+        const data = await conversationApi(`/conversations/${encodeURIComponent(item.id)}`, {
+            method: "PATCH", body: JSON.stringify({ title: title.trim() }),
+        });
+        upsertConversation(data.conversation);
+        renderConversationList();
+    } catch (error) { showToast(`Não foi possível renomear: ${error.message}`); }
+}
+
+async function excluirConversa(item) {
+    if (conversationBusy || !window.confirm(`Excluir definitivamente “${item.title || "Conversa"}”?`)) return;
+    try {
+        if (selectedConversationId === item.id && (window.AILAWakeMode?.active || window.AILAWakeMode?.reconnecting)) {
+            const replacement = conversationItems.find(row => row.id !== item.id);
+            if (replacement) {
+                const opened = await abrirConversa(replacement.id);
+                if (!opened) throw new Error("Não foi possível transferir a escuta para outra conversa.");
+            } else {
+                window.AILAWakeMode.stop();
+            }
+        }
+        await conversationApi(`/conversations/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+        conversationItems = conversationItems.filter(row => row.id !== item.id);
+        if (selectedConversationId === item.id) {
+            salvarConversaSelecionada(null);
+            desenharHistorico([]);
+            if (conversationItems.length) await abrirConversa(conversationItems[0].id);
+            else showView("chat");
+        }
+        renderConversationList();
+    } catch (error) { showToast(`Não foi possível excluir: ${error.message}`); }
+}
+
+async function inicializarConversas() {
+    try {
+        await atualizarListaConversas({ silencioso: true });
+        let storedId = null;
+        try { storedId = localStorage.getItem(CONVERSATION_STORAGE_KEY); } catch (_) {}
+        if (storedId) {
+            try { await abrirConversa(storedId, { silencioso: true }); }
+            catch (_) { salvarConversaSelecionada(null); }
+        }
+        if (!selectedConversationId && conversationItems.length) await abrirConversa(conversationItems[0].id, { silencioso: true });
+    } catch (error) {
+        showToast(`Histórico indisponível: ${error.message}`);
+    } finally {
+        conversationReady = true;
+        renderConversationList();
+        setSendEnabled();
+    }
+}
+
+if (conversationNewBtn) conversationNewBtn.addEventListener("click", async () => {
+    if (conversationBusy || conversationLoading) return;
+    try { await criarConversa(); }
+    catch (error) { showToast(`Não foi possível criar conversa: ${error.message}`); }
+});
+if (conversationListEl) conversationListEl.addEventListener("scroll", () => {
+    if (!conversationLoading && conversationHasMore && conversationListEl.scrollTop + conversationListEl.clientHeight >= conversationListEl.scrollHeight - 40) {
+        atualizarListaConversas({ silencioso: true, reiniciar: false }).catch(() => {});
+    }
+});
+
 async function enviarMensagemComPassos(textoUsuario) {
+    const requestConversationId = selectedConversationId;
+    const requestGeneration = activeChatGeneration;
     const response = await fetch(`${API_BASE}/chat/stream`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${TOKEN}`
         },
-        body: JSON.stringify({ messages: messageHistory })
+        body: JSON.stringify({ conversation_id: requestConversationId, messages: [{ role: "user", content: textoUsuario }] })
     });
     if (!response.ok || !response.body) throw new Error(`/chat/stream respondeu ${response.status}`);
 
@@ -1443,12 +1857,22 @@ async function enviarMensagemComPassos(textoUsuario) {
     let respostaFinal = null;
     let erroLeitura = null;
     let erroFluxo = null;
+    let conversaInvalida = false;
 
     iniciarTurnoPassos();
 
     const processar = (evento) => {
         if (!evento) return;
         const tipo = evento.type || evento.tipo;
+        if (requestGeneration !== activeChatGeneration || requestConversationId !== selectedConversationId) return;
+        if (conversaInvalida) return;
+        if (tipo === "conversation") {
+            if (evento.conversation_id !== requestConversationId) {
+                erroFluxo = "O servidor retornou outra conversa.";
+                conversaInvalida = true;
+            }
+            return;
+        }
         if (tipo === "passo") {
             setEstado(classificarAtividadePasso(evento), "atividade-sse");
             renderizarPasso(evento);
@@ -1466,6 +1890,11 @@ async function enviarMensagemComPassos(textoUsuario) {
             return;
         }
         if (tipo === "done") {
+            if (evento.conversation_id && evento.conversation_id !== requestConversationId) {
+                erroFluxo = "A resposta pertence a outra conversa.";
+                conversaInvalida = true;
+                return;
+            }
             respostaFinal = typeof evento.text === "string" ? evento.text : null;
             colapsarPassos();
             const aguardaAutorizacao = respostaFinal?.includes("🔒") && respostaFinal.includes("Responda **sim**");
@@ -1506,6 +1935,13 @@ async function enviarMensagemComPassos(textoUsuario) {
     finalizarTurnoPassos();
 
     const resposta = (respostaFinal !== null ? respostaFinal : textoAcumulado) || "";
+    if (conversaInvalida) {
+        assistantNode?.remove();
+        showTyping(false);
+        setEstado("erro", "conversa-sse-invalida");
+        addMessage("assistant", `❌ Erro: ${erroFluxo}`, false);
+        return;
+    }
     if (!assistantNode) assistantNode = addMessage("assistant", "", false);
     if (!resposta.trim()) {
         const motivo = erroFluxo || (erroLeitura ? erroLeitura.message : "a AILA não devolveu resposta nenhuma");
@@ -1527,7 +1963,18 @@ async function enviarMensagemComPassos(textoUsuario) {
 
 async function sendMessage() {
     const text = inputArea.value.trim();
-    if (!text) return;
+    if (!text || !conversationReady || conversationBusy || conversationLoading) return;
+
+    setConversationBusy(true);
+    const requestGeneration = ++activeChatGeneration;
+    try {
+        if (!selectedConversationId) await criarConversa();
+    } catch (error) {
+        setConversationBusy(false);
+        showToast(`Não foi possível iniciar conversa: ${error.message}`);
+        return;
+    }
+    if (requestGeneration !== activeChatGeneration) return;
 
     ajustarLayoutInicialChat(false);
     ajustarPosicaoGrafico("chat", false);
@@ -1549,23 +1996,27 @@ async function sendMessage() {
             setEstado("ociosa", "turno-cancelado");
             addMessage("assistant", "Conversa cancelada.", false);
             inputArea.focus();
+            setConversationBusy(false);
+            atualizarListaConversas({ silencioso: true }).catch(() => {});
             return;
         }
         console.warn("[AILA] /chat/stream indisponível, voltando para /chat:", erro);
         document.getElementById("passos-turno")?.remove();
         showTyping(true);
-        await sendMessageClassico(text);
+        await sendMessageClassico(text, selectedConversationId, requestGeneration);
     }
 
     if (estadoAtual === "pensando" || estadoAtual === "executando") {
         setEstado("ociosa", "fim-do-envio");
     }
     inputArea.focus();
+    setConversationBusy(false);
+    atualizarListaConversas({ silencioso: true }).catch(() => {});
 }
 
 // Fallback: corpo original do chat (POST /api/chat bloqueante).
 // A mensagem do usuário já foi adicionada/historiada por sendMessage().
-async function sendMessageClassico(text) {
+async function sendMessageClassico(text, requestConversationId = selectedConversationId, requestGeneration = activeChatGeneration) {
     if (!text) return;
 
     try {
@@ -1575,10 +2026,12 @@ async function sendMessageClassico(text) {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${TOKEN}`
             },
-            body: JSON.stringify({ messages: messageHistory })
+            body: JSON.stringify({ conversation_id: requestConversationId, messages: [{ role: "user", content: text }] })
         });
         const data = await response.json();
         if (!response.ok || !data.ok) throw new Error(data.detail || "Erro na comunicação com a AILA");
+        if (requestGeneration !== activeChatGeneration || requestConversationId !== selectedConversationId) return;
+        if (data.conversation_id && data.conversation_id !== requestConversationId) throw new Error("A resposta pertence a outra conversa.");
 
         const resposta = data.resposta || "";
         showTyping(false);

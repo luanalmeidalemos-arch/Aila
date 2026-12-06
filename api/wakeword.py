@@ -14,7 +14,7 @@ import re
 import time
 import unicodedata
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from core.log import get_logger, record_barge_in, set_backpressure
@@ -162,6 +162,7 @@ async def _responder_transcricao(
     transcript: str,
     turn_id: int,
     output_queue,
+    conversation_id: str,
     stt_completed_at=None,
     speech_received_at=None,
     silencio_envio_s=None,
@@ -173,6 +174,7 @@ async def _responder_transcricao(
         transcript,
         continuous_voice=True,
         generation_id=turn_id,
+        conversation_id=conversation_id,
         stt_completed_at=stt_completed_at,
         speech_received_at=speech_received_at,
         silencio_envio_s=silencio_envio_s,
@@ -213,6 +215,21 @@ async def websocket_wakeword(websocket: WebSocket) -> None:
     response_task = None
     try:
         await websocket.accept(subprotocol="aila-wake-v1")
+        try:
+            import router as router_module
+        except ModuleNotFoundError:
+            from api import router as router_module
+        try:
+            conversation = router_module.resolve_voice_conversation(
+                websocket.query_params.get("conversation_id")
+            )
+        except HTTPException as error:
+            await websocket.close(code=1008, reason=error.detail)
+            return
+        conversation_id = conversation["id"]
+        await websocket.send_json({
+            "type": "conversation", "conversation_id": conversation_id,
+        })
         await _send_state(websocket, "loading", "Carregando wake word e Nemotron locais...")
 
         def initialize():
@@ -723,6 +740,7 @@ async def websocket_wakeword(websocket: WebSocket) -> None:
                     await websocket.send_json({
                         "type": "turn_start",
                         "turn_id": active_turn_id,
+                        "conversation_id": conversation_id,
                         "transcricao": transcript,
                         "audio_mime_type": "audio/mpeg",
                     })
@@ -732,6 +750,7 @@ async def websocket_wakeword(websocket: WebSocket) -> None:
                             transcript,
                             active_turn_id,
                             response_events,
+                            conversation_id=conversation_id,
                             stt_completed_at=last_final_at or now,
                             speech_received_at=response_speech_received_at,
                             silencio_envio_s=espera_envio_s,

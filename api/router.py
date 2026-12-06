@@ -1,10 +1,11 @@
 # api/router.py — Rotas da API AILA
-from fastapi import APIRouter, HTTPException, Depends, Request, WebSocket
+from fastapi import APIRouter, HTTPException, Depends, Request, WebSocket, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List
 import base64, datetime, os, sys, re, json, time
 import threading
+import re
 from contextvars import ContextVar
 from starlette.concurrency import run_in_threadpool
 from core.latencia import ColetarLatencias, Timer, log_resumo
@@ -14,12 +15,16 @@ from core.llm_client import (
 )
 from core.log import get_logger, turno_context, update_turn, record_warning, record_classifier, mark_time
 from core.eventos import atividade as classificar_atividade
+from memory.conversations import ConversationNotFound, ConversationStore
+from memory.history import History
 
 router = APIRouter(prefix="/api", tags=["AILA"])
 log = get_logger("router")
 _AGENT_LOCK = threading.Lock()
 _SUPRIMIR_RESUMO_LATENCIA = ContextVar("aila_suprimir_resumo_latencia", default=False)
 _CHARS_RESPOSTA_LATENCIA = ContextVar("aila_chars_resposta_latencia", default=None)
+_CONVERSATION_STORE = None
+_CONVERSATION_STORE_LOCK = threading.Lock()
 
 
 def _ler_instrucoes_voz() -> str:
@@ -123,6 +128,10 @@ class RequisicaoChat(BaseModel):
     messages: List[Mensagem]
     device: Optional[Dispositivo] = None
     continuous_voice: bool = False
+    conversation_id: Optional[str] = None
+
+class RequisicaoRenomearConversa(BaseModel):
+    title: str
 
 class RequisicaoTextoParaAudio(BaseModel):
     text: str
@@ -153,6 +162,181 @@ def get_aila():
             if aila:
                 return aila
     raise HTTPException(500, "AILA não foi inicializada. Reinicie o servidor.")
+
+def get_conversation_store():
+    """Return the shared SQLite repository; it has no active-chat state."""
+    global _CONVERSATION_STORE
+    if _CONVERSATION_STORE is None:
+        with _CONVERSATION_STORE_LOCK:
+            if _CONVERSATION_STORE is None:
+                _CONVERSATION_STORE = ConversationStore()
+    return _CONVERSATION_STORE
+
+
+def resolve_conversation(conversation_id: str = None, store=None, *, modality: str = "text"):
+    """Resolve or create a conversation record without loading mutable history."""
+    store = store or get_conversation_store()
+    if conversation_id is None:
+        conversation = store.create_conversation(modality=modality)
+    else:
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", conversation_id):
+            raise HTTPException(422, "conversation_id inválido.")
+        conversation = store.get_conversation(conversation_id)
+        if conversation is None:
+            raise HTTPException(404, "Conversa não encontrada.")
+        if conversation["status"] != "active":
+            raise HTTPException(409, "A conversa está arquivada.")
+    if conversation.get("modality", "legacy") != modality:
+        raise HTTPException(409, "A conversa pertence a outro modo de conversa.")
+    return conversation
+
+
+def resolve_voice_conversation(conversation_id: str = None, store=None):
+    store = store or get_conversation_store()
+    active = store.get_or_create_voice_conversation()
+    if conversation_id is not None and conversation_id != active["id"]:
+        raise HTTPException(409, "A sessÃ£o de voz foi reiniciada. Atualize a interface.")
+    return active
+
+
+def open_conversation_history(conversation_id: str = None, store=None, *, modality: str = "text"):
+    """Resolve or create a conversation and return its isolated History."""
+    store = store or get_conversation_store()
+    conversation = (resolve_voice_conversation(conversation_id, store=store) if modality == "voice"
+                    else resolve_conversation(conversation_id, store=store, modality=modality))
+    try:
+        history = History.for_conversation(conversation["id"], store=store)
+    except ConversationNotFound as error:
+        raise HTTPException(404, "Conversa não encontrada.") from error
+    return conversation, history
+
+
+def _titulo_automatico(texto: str) -> str:
+    return " ".join((texto or "").split())[:72].rstrip() or "Nova conversa"
+
+
+def _require_text_conversation(conversation_id: str):
+    conversation = get_conversation_store().get_conversation(conversation_id)
+    if conversation is None or conversation.get("modality") != "text":
+        raise HTTPException(404, "Conversa não encontrada.")
+
+
+def _atualizar_titulo_inicial(store, conversation, texto: str):
+    if conversation["title"] == "Nova conversa" and conversation["message_count"] <= 1:
+        return store.rename_conversation(conversation["id"], _titulo_automatico(texto))
+    return conversation
+
+
+def _limpar_estado_agente(conversation_id: str):
+    try:
+        aila = get_aila()
+    except HTTPException:
+        return
+    limpar = getattr(aila, "limpar_estado_conversa", None)
+    if callable(limpar):
+        limpar(conversation_id)
+
+
+@router.post("/conversations", dependencies=[Depends(_token_valido)])
+def criar_conversa(req: RequisicaoRenomearConversa = None):
+    titulo = (req.title.strip() if req else "") or "Nova conversa"
+    conversation = get_conversation_store().create_conversation(titulo)
+    return {"ok": True, "conversation_id": conversation["id"], "conversation": conversation}
+
+
+@router.get("/voice/conversation", dependencies=[Depends(_token_valido)])
+def obter_conversa_voz():
+    conversation = resolve_voice_conversation()
+    return {"ok": True, "conversation_id": conversation["id"], "conversation": conversation}
+
+
+@router.post("/voice/conversation/reset", dependencies=[Depends(_token_valido)])
+def reiniciar_conversa_voz():
+    with _AGENT_LOCK:
+        conversation = get_conversation_store().reset_voice_conversation()
+    return {"ok": True, "conversation_id": conversation["id"], "conversation": conversation}
+
+
+@router.get("/conversations", dependencies=[Depends(_token_valido)])
+def listar_conversas(
+    include_archived: bool = False,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    conversas = get_conversation_store().list_conversations(include_archived=include_archived, modality="text")
+    total = len(conversas)
+    return {
+        "conversations": conversas[offset:offset + limit],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + limit < total,
+    }
+
+
+@router.get("/conversations/{conversation_id}", dependencies=[Depends(_token_valido)])
+def recuperar_conversa(
+    conversation_id: str,
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+):
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", conversation_id):
+        raise HTTPException(422, "conversation_id inválido.")
+    store = get_conversation_store()
+    conversation = store.get_conversation(conversation_id)
+    if conversation is None:
+        raise HTTPException(404, "Conversa não encontrada.")
+    if conversation.get("modality") != "text":
+        raise HTTPException(404, "Conversa não encontrada.")
+    messages, total = store.get_messages_page(conversation_id, limit=limit, offset=offset)
+    return {
+        "conversation": conversation,
+        "conversation_id": conversation_id,
+        "messages": messages,
+        "total_messages": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + len(messages) < total,
+    }
+
+
+@router.patch("/conversations/{conversation_id}", dependencies=[Depends(_token_valido)])
+def renomear_conversa(conversation_id: str, req: RequisicaoRenomearConversa):
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", conversation_id):
+        raise HTTPException(422, "conversation_id inválido.")
+    _require_text_conversation(conversation_id)
+    try:
+        conversation = get_conversation_store().rename_conversation(conversation_id, req.title.strip())
+    except ConversationNotFound as error:
+        raise HTTPException(404, "Conversa não encontrada.") from error
+    return {"ok": True, "conversation": conversation}
+
+
+@router.post("/conversations/{conversation_id}/archive", dependencies=[Depends(_token_valido)])
+def arquivar_conversa(conversation_id: str):
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", conversation_id):
+        raise HTTPException(422, "conversation_id inválido.")
+    _require_text_conversation(conversation_id)
+    try:
+        with _AGENT_LOCK:
+            conversation = get_conversation_store().archive_conversation(conversation_id)
+            _limpar_estado_agente(conversation_id)
+    except ConversationNotFound as error:
+        raise HTTPException(404, "Conversa não encontrada.") from error
+    return {"ok": True, "conversation": conversation}
+
+
+@router.delete("/conversations/{conversation_id}", dependencies=[Depends(_token_valido)])
+def excluir_conversa(conversation_id: str):
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", conversation_id):
+        raise HTTPException(422, "conversation_id inválido.")
+    _require_text_conversation(conversation_id)
+    with _AGENT_LOCK:
+        if not get_conversation_store().delete_conversation(conversation_id):
+            raise HTTPException(404, "Conversa não encontrada.")
+        _limpar_estado_agente(conversation_id)
+    return {"ok": True, "conversation_id": conversation_id}
+
 
 # --- GET /api/ping ---
 @router.get("/ping")
@@ -321,6 +505,7 @@ def decidir_acao_conversa(
     resposta_atual: str,
     priorizar_contexto: bool = False,
     contexto_snapshot=None,
+    history=None,
 ) -> str:
     """
     Classifica o estado da conversa. Na dúvida ou em caso de falha, retorna
@@ -332,10 +517,11 @@ def decidir_acao_conversa(
         return "continuar"
 
     try:
+        history = history or aila.history
         origem_contexto = (
             contexto_snapshot
             if contexto_snapshot is not None
-            else aila.history.contexto_para_llm()
+            else history.contexto_para_llm()
         )
         from config import CLASSIFICADOR_PROMPT_COMPACTO
         if CLASSIFICADOR_PROMPT_COMPACTO:
@@ -386,8 +572,8 @@ def decidir_acao_conversa(
         limpar_ultima_chamada_llm()
         if request_id_llm() == "-":
             with contexto_turno_llm(
-                getattr(aila.history, "turno_id", None),
-                getattr(aila.history, "iteracao_turno", None),
+                getattr(history, "turno_id", None),
+                getattr(history, "iteracao_turno", None),
                 "chat texto: classificacao",
             ):
                 classificacao = aila.llm.chat(contexto, tools=None, max_tokens=256, temperature=0)
@@ -426,7 +612,7 @@ def decidir_acao_conversa(
 # --- POST /api/chat (protegido) — Processamento de mensagens de chat ---
 @router.post("/chat", dependencies=[Depends(_token_valido)])
 @_medir_latencia
-def chat(req: RequisicaoChat, _instrucoes_adicionais: str = None):
+def chat(req: RequisicaoChat, _instrucoes_adicionais: str = None, _modality: str = "text"):
     """Recebe texto, processa um turno e devolve a resposta sem logar conteudo."""
     try:
         if not req.messages:
@@ -435,18 +621,34 @@ def chat(req: RequisicaoChat, _instrucoes_adicionais: str = None):
         if not ultima_msg:
             raise HTTPException(400, "Mensagem vazia")
         aila = get_aila()
+        store = get_conversation_store()
         with turno_context("texto"):
             try:
                 with _AGENT_LOCK:
-                    resposta = aila.step(ultima_msg, instrucoes_adicionais=_instrucoes_adicionais)
-                    acao = decidir_acao_conversa(
-                        aila, resposta, priorizar_contexto=req.continuous_voice
+                    conversation, history = open_conversation_history(req.conversation_id, store=store, modality=_modality)
+                    resposta = aila.step(
+                        ultima_msg,
+                        instrucoes_adicionais=_instrucoes_adicionais,
+                        history=history,
                     )
+                    contexto_snapshot = history.contexto_para_llm()
+                    acao = decidir_acao_conversa(
+                        aila, resposta,
+                        priorizar_contexto=req.continuous_voice,
+                        contexto_snapshot=contexto_snapshot,
+                        history=history,
+                    )
+                    _atualizar_titulo_inicial(store, conversation, ultima_msg)
             except Exception as step_error:
+                if isinstance(step_error, HTTPException):
+                    raise
                 log.error("Falha no processamento do turno: %s", type(step_error).__name__)
                 raise HTTPException(500, "Erro no processamento do turno.") from step_error
             update_turn(chars_gerados=len(resposta or ""))
-            return {"resposta": resposta, "ok": True, "acao": acao}
+            return {
+                "resposta": resposta, "ok": True, "acao": acao,
+                "conversation_id": conversation["id"],
+            }
     except HTTPException:
         raise
     except Exception as error:
@@ -520,6 +722,8 @@ def _eventos_sse(req: RequisicaoChat, com_passos: bool):
         raise HTTPException(400, "Mensagem vazia")
     ultima_msg = req.messages[-1].content
     aila = get_aila()
+    store = get_conversation_store()
+    conversation = resolve_conversation(req.conversation_id, store=store)
 
     def sse(evento: dict) -> str:
         return "data: " + json.dumps(evento, ensure_ascii=False) + "\n\n"
@@ -527,13 +731,19 @@ def _eventos_sse(req: RequisicaoChat, com_passos: bool):
     def eventos():
         texto_completo = []
         ultimo_envio = time.monotonic()
+        history = None
+        contexto_snapshot = None
         with turno_context("texto") as turn_state:
             try:
+                yield sse({"type": "conversation", "conversation_id": conversation["id"]})
                 mark_time("stream_start")
                 with _AGENT_LOCK:
+                    active_conversation, history = open_conversation_history(
+                        conversation["id"], store=store
+                    )
                     fluxo = (
-                        aila.stream_step_eventos(ultima_msg) if com_passos
-                        else aila.stream_step(ultima_msg)
+                        aila.stream_step_eventos(ultima_msg, history=history) if com_passos
+                        else aila.stream_step(ultima_msg, history=history)
                     )
                     for item in fluxo:
                         # Heartbeat: o loop e sincrono dentro de _AGENT_LOCK, entao o
@@ -559,10 +769,17 @@ def _eventos_sse(req: RequisicaoChat, com_passos: bool):
                         yield sse({"type": "delta", "text": item})
                         ultimo_envio = time.monotonic()
                     resposta = "".join(texto_completo)
+                    contexto_snapshot = history.contexto_para_llm()
+                    _atualizar_titulo_inicial(store, active_conversation, ultima_msg)
                     # done e emitido antes de calcular a acao (a UI nao espera o classificador).
                 update_turn(chars_gerados=len(resposta))
-                yield sse({"type": "done", "text": resposta})
-                acao = decidir_acao_conversa(aila, resposta, priorizar_contexto=req.continuous_voice)
+                yield sse({"type": "done", "text": resposta, "conversation_id": conversation["id"]})
+                acao = decidir_acao_conversa(
+                    aila, resposta,
+                    priorizar_contexto=req.continuous_voice,
+                    contexto_snapshot=contexto_snapshot,
+                    history=history,
+                )
                 yield sse({"type": "acao", "acao": acao})
             except GeneratorExit:
                 log.debug("Cliente desconectou durante stream de texto.")
@@ -594,9 +811,13 @@ async def chat_voz(request: Request):
 
     with turno_context("voz"):
         try:
-            from voice import gerar_audio_resposta, texto_para_tela, transcrever_audio
+            from api.voice import gerar_audio_resposta, texto_para_tela, transcrever_audio
             with Timer("STT"):
                 transcricao = await run_in_threadpool(transcrever_audio, audio, tipo_mime)
+            conversation_id = (
+                request.headers.get("x-conversation-id")
+                or request.query_params.get("conversation_id")
+            )
             now = time.monotonic()
             mark_time("speech_end", now)
             mark_time("stt_ready", now)
@@ -607,8 +828,12 @@ async def chat_voz(request: Request):
             try:
                 resultado_chat = await run_in_threadpool(
                     chat,
-                    RequisicaoChat(messages=[Mensagem(role="user", content=transcricao)]),
+                    RequisicaoChat(
+                        messages=[Mensagem(role="user", content=transcricao)],
+                        conversation_id=conversation_id,
+                    ),
                     _instrucoes_adicionais=_ler_instrucoes_voz(),
+                    _modality="voice",
                 )
             finally:
                 _SUPRIMIR_RESUMO_LATENCIA.reset(token_resumo)
@@ -637,6 +862,7 @@ async def chat_voz(request: Request):
                 "audio_mime_type": "audio/mpeg",
                 "audio_erro": erro_audio,
                 "acao": resultado_chat.get("acao", "continuar"),
+                "conversation_id": resultado_chat.get("conversation_id"),
             }
         except HTTPException:
             raise
@@ -648,6 +874,7 @@ async def chat_voz(request: Request):
             raise HTTPException(502, "Erro ao processar o audio.") from erro
 
 
+@router.post("/voice/chat/stream", dependencies=[Depends(_token_valido)])
 async def chat_voz_stream(request: Request):
     """Transcreve o áudio enviado e começa texto/voz antes da LLM concluir."""
     limite = 20 * 1024 * 1024
@@ -659,14 +886,22 @@ async def chat_voz_stream(request: Request):
     if not audio or len(audio) > limite:
         raise HTTPException(400 if not audio else 413, "Áudio ausente ou acima do limite de 20 MB.")
 
-    from voice import streaming_resposta, transcrever_audio
+    from api.voice import streaming_resposta, transcrever_audio
     transcript = await run_in_threadpool(transcrever_audio, audio, mime)
     if not transcript:
         raise HTTPException(422, "Não consegui reconhecer fala nesse áudio.")
 
+    requested_id = (
+        request.headers.get("x-conversation-id")
+        or request.query_params.get("conversation_id")
+    )
+    conversation = resolve_voice_conversation(requested_id)
+
     async def events():
         try:
-            async for event in streaming_resposta(transcript):
+            async for event in streaming_resposta(
+                transcript, conversation_id=conversation["id"]
+            ):
                 yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
         except Exception as error:
             log.error("Falha no stream de voz: %s", type(error).__name__)

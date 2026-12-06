@@ -1,5 +1,5 @@
 # CAPACIDADES ATUAIS DA AILA
-Varredura de 04/11/2026, atualizada em 13/11/2026 (agentes liberados, busca e documentos).
+Varredura de 04/11/2026, atualizada em 05/12/2026 (agentes, busca, documentos, conversas isoladas).
 Não existe capacidade fora desta lista. Não invente tool, agente ou MCP que não esteja aqui.
 
 ## Inventário de ferramentas
@@ -8,8 +8,11 @@ Não existe capacidade fora desta lista. Não invente tool, agente ou MCP que n�
 - Gmail (MCP, `mcp_gmail_`): busca e leitura de e-mails e threads, labels, rascunho, envio, lixeira, marcar lido/não lido, agenda (listar_eventos, proximos_eventos).
 - GitHub (MCP, `mcp_github_`): repositórios (buscar, criar, fork, branch), arquivos (ler, criar/atualizar, push_files), busca de código/issues/usuários, issues (criar, listar, atualizar, comentar), PRs (criar, listar, ler, merge, review, arquivos, status, comentários), commits.
 - Navegador (MCP, `mcp_navegador_`): navegar/voltar, snapshot, clicar, digitar, hover, drag, select, preencher formulário, screenshot, console e network, abas, upload, find na página, executar JS.
-- Grafo do código (MCP, `mcp_grafo_`, Graphify): `get_node` (onde uma função ou classe está definida), `get_neighbors` (quem chama e o que chama, com arquivo:linha) e `shortest_path` (caminho entre duas funções). O grafo fica em graphify-out/ e é atualizado com `graphify update .`; as linhas podem ficar defasadas depois de editar código.
+- Grafo do código (MCP, `mcp_grafo_`, Graphify): `get_node` (onde algo é definido), `get_neighbors` (quem chama e o que chama, com arquivo:linha) e `shortest_path` (caminho entre duas funções). O grafo fica em graphify-out/ e é atualizado com `graphify update .`; as linhas podem ficar defasadas depois de editar código.
 - Commands (MCP): `run_process`, a única via de rodar comando na AILA principal.
+
+## Interface web: conversas isoladas
+- Cada conversa é uma sessão independente (histórico, tools chamadas e contexto separados), gravada em data/conversations.db (SQLite, via memory/conversations.py): dá para trocar de assunto sem misturar e manter meses de conversas separadas por tema.
 
 ## Busca em arquivos e documentos
 - `buscar_em_arquivos(termo, pasta, extensoes, regex, buscar_em, max_resultados, contexto)`: procura texto (ou nome de arquivo) no projeto e devolve `arquivo:linha: trecho`; `contexto` de 0 a 5 mostra as linhas ao redor. Ignora venv, sandbox, logs, memory, segundo_cerebro e arquivos de credenciais. Não usar no cofre do Obsidian.
@@ -21,8 +24,8 @@ Não existe capacidade fora desta lista. Não invente tool, agente ou MCP que n�
 - `ler_pagina_web(url, max_caracteres=6000, inicio=0)`: página cortada em blocos; usar `inicio` para continuar (máx 20000).
 
 ## Comandos e busca de texto
-- Busca de texto em arquivos locais: `buscar_em_arquivos`. `mcp_commands_run_process` com grep/rg só se for realmente necessário (pode devolver só o exit code; ver a skill `ambiente-do-projeto`).
-- Outras buscas: `mcp_obsidian_search_simple` e `mcp_obsidian_search_query` (notas do cofre), `mcp_github_search_code` (repositórios GitHub) e `mcp_navegador_browser_find` (texto na página aberta, não em arquivos).
+- Busca de texto em arquivos locais: `buscar_em_arquivos`. `mcp_commands_run_process` com grep/rg só se realmente necessário (pode devolver só o exit code; ver a skill `ambiente-do-projeto`).
+- Outras buscas: `mcp_obsidian_search_simple` e `_search_query` (cofre), `mcp_github_search_code` (GitHub) e `mcp_navegador_browser_find` (texto na página aberta, não em arquivos).
 
 ## Monitores (tools/monitor_tools.py)
 - `desligar_monitores`: standby (SC_MONITORPOWER=2); o PC e a AILA continuam rodando, some só a imagem.
