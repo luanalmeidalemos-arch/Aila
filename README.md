@@ -232,7 +232,7 @@ $env:AILA_AUDIO_INPUT_DEVICE = "23"   # índice WASAPI; confira se mudar de máq
 Sem `AILA_AUDIO_INPUT_DEVICE`, a AILA usa o microfone padrão do Windows. Para listar os índices atuais:
 
 ```powershell
-.\venv\Scripts\python.exe .\scripts\test_nemotron_live.py --list-devices
+.\venv\Scripts\python.exe -c "import sounddevice; print(sounddevice.query_devices())"
 ```
 
 No terminal, digite `voz`, fale e pressione Enter para finalizar.
