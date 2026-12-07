@@ -49,6 +49,8 @@ __pycache__/
 *.pyc
 *.pyo
 .playwright-mcp/
+_backups/
+backups/
 backups_config/
 graphify-out/
 cache/*
