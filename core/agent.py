@@ -644,6 +644,14 @@ def _selecionar_tools(user_input: str, historico: list = None) -> list:
     intencoes_gmail = {
         ("busca", "buscar", "procura", "procurar", "encontra", "encontrar"):
             ("mcp_gmail_search_emails",),
+        # 10/12/2026 (pedido do Sr Luan): "olha o gmail" e "verifica meus
+        # e-mails" não casavam nenhuma intenção — o portão abria e não entrava
+        # tool nenhuma, então a AILA respondia que não via a caixa. Listagem
+        # básica fica aqui, com os verbos de checagem.
+        ("olha", "olhar", "ver ", "veja", "checa", "checar", "confere", "conferir",
+         "verifica", "verificar", "ultimas", "ultimos", "novos", "novas",
+         "recebi", "recebidos", "caixa de entrada", "inbox"):
+            ("mcp_gmail_search_emails",),
         ("leia", "ler", "abrir", "abra", "mostra", "mostrar", "conteúdo", "conteudo"):
             ("mcp_gmail_get_email", "mcp_gmail_get_thread"),
         ("label", "labels", "etiqueta", "etiquetas", "categoria"):
@@ -740,9 +748,26 @@ def _selecionar_tools(user_input: str, historico: list = None) -> list:
                 adicionar(*nomes_tools)
 
     if any(t in texto_lower for t in ("gmail", "email", "e-mail", "caixa de entrada", "inbox")):
+        casou_gmail = False
         for termos, nomes_tools in intencoes_gmail.items():
             if any(t in texto_lower for t in termos):
+                # Só conta como casado se a tool realmente entrou no payload
+                # (nome válido em por_nome); intenção que não adiciona nada
+                # não pode impedir o fallback.
+                antes = len(selecionadas)
                 adicionar(*nomes_tools)
+                if len(selecionadas) > antes:
+                    casou_gmail = True
+        # Fallback (10/12/2026, pedido do Sr Luan): o portão do Gmail abria só
+        # com "gmail/email", mas se nenhuma intenção casasse a AILA ficava com
+        # ZERO tool do serviço e respondia que não conseguia acessar a caixa.
+        # Sem intenção reconhecida, entra o conjunto básico de leitura.
+        if not casou_gmail:
+            adicionar(
+                "mcp_gmail_search_emails",
+                "mcp_gmail_get_email",
+                "mcp_gmail_list_labels",
+            )
 
     if (
         any(t in texto_lower for t in ("navegador", "browser", "site", "página", "pagina", "web"))
@@ -824,6 +849,18 @@ def _selecionar_tools(user_input: str, historico: list = None) -> list:
                 adicionar(*NOMES_TOOLS_ARQUIVO)
                 break
     
+    # Captura de design (DNA visual). O radical 'captur' cobre captura,
+    # capturar e capturando; o resto e o vocabulario do Sr Luan.
+    termos_captura = (
+        "captur", "dna visual", "referencia de design",
+        "pega o estilo", "estilo desse site", "estilo deste site",
+    )
+    if any(t in texto_lower for t in termos_captura):
+        adicionar(
+            "capturar_design_site", "capturar_design_imagem",
+            "listar_capturas", "ler_captura",
+        )
+
     resultado = list(selecionadas.values())
 
     nomes = [_nome_tool(t) for t in resultado]

@@ -38,6 +38,12 @@ from tools.monitor_tools import (
     desligar_monitores, desligar_monitores_schema,
     ligar_monitores, ligar_monitores_schema,
 )
+from tools.captura_design_tools import (
+    capturar_design_site, capturar_design_site_schema,
+    capturar_design_imagem, capturar_design_imagem_schema,
+    listar_capturas, listar_capturas_schema,
+    ler_captura, ler_captura_schema,
+)
 from core.args_utils import normalizar_argumentos
 from core.log import get_logger
 
@@ -72,6 +78,10 @@ TOOLS = [
     criar_planilha_schema,
     desligar_monitores_schema,
     ligar_monitores_schema,
+    capturar_design_site_schema,
+    listar_capturas_schema,
+    ler_captura_schema,
+    capturar_design_imagem_schema,
 ]
 
 # Mapeamento nome -> função Python real que será executada
@@ -94,6 +104,10 @@ FUNCTIONS = {
     "criar_planilha": criar_planilha,
     "desligar_monitores": desligar_monitores,
     "ligar_monitores": ligar_monitores,
+    "capturar_design_site": capturar_design_site,
+    "listar_capturas": listar_capturas,
+    "ler_captura": ler_captura,
+    "capturar_design_imagem": capturar_design_imagem,
 }
 
 # ---------------------------------------------------------------------------

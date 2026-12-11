@@ -16,3 +16,5 @@ httpx
 uv
 sherpa-onnx==1.13.8
 zeroconf>=0.132,<1
+playwright==1.65.3
+Pillow

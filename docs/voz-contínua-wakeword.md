@@ -32,7 +32,7 @@ O detector e o STT rodam localmente no PC. A chamada ao agente e a síntese de v
 4. O texto reconhecido e a resposta aparecem no registro de voz. Se a resposta mantiver a conversa, fale novamente sem repetir “AILA”; agradecimentos/despedidas podem encerrar a conversa conforme a ação retornada pelo agente.
 5. Clique **Parar escuta contínua** para desligar.
 
-O modo mostra parciais do Nemotron no status e segue as decisões de conversa já usadas pelo cliente Android. O limiar de wake word começa em `0.50`, exige dois quadros consecutivos de 80 ms e aplica intervalo de 1,5 s, os valores validados no teste isolado.
+O modo mostra parciais do Nemotron no status e segue as decisões de conversa já usadas pelo cliente Android. O limiar de wake word começa em `0.45` (`WAKE_THRESHOLD` no `.env`), exige dois quadros consecutivos de 80 ms e aplica intervalo de 1,5 s.
 
 ## Limites
 

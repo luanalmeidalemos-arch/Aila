@@ -22,14 +22,44 @@ mesma qualidade, sem clonar e sem estimar "no olho".
 ## Decisões travadas
 Detalhe em `design.md`; origem literal em `contexto\decisoes-fechadas.md`.
 - Motor: Playwright do PYTHON, dentro do processo Python, `sync_playwright` em
-  thread com `run_in_threadpool`. Não é o MCP. Custo de instalação aceito pelo
+  thread própria. `tools\registry.py:317` chama `FUNCTIONS[name](**arguments)`
+  de forma SÍNCRONA (o mesmo em `core\agent.py:1070` e `:1384`), então a tool
+  delega o trabalho do Playwright a `concurrent.futures.ThreadPoolExecutor`
+  (stdlib), instanciando `sync_playwright` DENTRO dessa thread e colhendo com
+  `.result(timeout=...)`. Motivo: iniciar o `sync_playwright` dentro do event
+  loop do FastAPI levanta "It looks like you are using Playwright Sync API
+  inside the asyncio loop". Não é o MCP. Custo de instalação aceito pelo
   Sr Luan em 04/12/2026 ("quero a melhor opção").
-- `playwright` e `Pillow` entram no `requirements.txt`; o `README.md` documenta
-  que `playwright install chromium` baixa ~130 MB à parte.
+- `playwright` entra no `requirements.txt` (o `Pillow` 12.3.0 também, só por
+  reprodutibilidade — já está instalado no venv e não baixa nada); o `README.md` documenta
+  que o caminho PRINCIPAL é o Chrome do sistema com `channel="chrome"` (usa
+  `C:\Program Files\Google\Chrome\Application\chrome.exe`, já instalado) e que
+  `playwright install chromium` (~130 MB) é FALLBACK opcional, só sem Chrome.
+- Python do venv é 3.14.4 (muito novo): primeiro passo da Etapa 2 é confirmar que
+  o `pip install playwright` entrega wheel pronta para cp314, sem compilar; se
+  não houver wheel, o dev PARA e reporta — nunca tenta build.
 - Chamadas sempre na mesma ordem, gravando direto em disco; a LLM recebe só um
   resumo de ~10 linhas — o JSON completo nunca volta para o contexto.
 - Bloqueio headless: `channel="chrome"` + user-agent real. Página que exige
   login: status `precisa_interacao`, sem gravar captura parcial.
+- Anti-bot NUNCA é sucesso: desafio detectado (título/HTML "Just a moment...",
+  "Attention Required", HTTP 403/429, ou conteúdo útil praticamente vazio) →
+  status próprio `bloqueado_anti_bot`, sem publicar pasta, motivo gravado em
+  `captura.json` e próximo passo sugerido "retomar pelo MCP do navegador"
+  (ajuste pedido pelo revisor em 07/12/2026).
+- Teto de imagens por captura (pasta `assets/`): no máximo 20 imagens, 2 MB por
+  imagem e 30 MB no total; imagem menor que 64x64 px não é baixada; ao estourar,
+  para de baixar e registra em `captura.json` quantas entraram, quantas ficaram
+  de fora e o motivo — a pasta entra depois na varredura de busca da AILA.
+- Tempos e limites, todos verificáveis (itens 6 do ajuste de 07/12/2026):
+  timeout DURO de 30s por página para navegação e carregamento; timeout TOTAL de
+  120s para a captura inteira — ao estourar, aborta, NÃO publica a pasta e o
+  erro diz qual etapa estourou; a extração de estrutura/tokens lê no máximo 3000
+  nós por página, descarta o excedente e registra em `captura.json` que houve
+  corte (quantos nós entraram e quantos ficaram de fora); o download de imagens
+  tem 10s por imagem e 45s no total, somados ao teto já decidido de 20 imagens /
+  2 MB por imagem / 30 MB — o que não entrar é registrado em `captura.json` com
+  o motivo, sem travar a captura.
 - MCP = olhar e decidir (abrir, clicar, logar); Python = repetir e medir. Isso
   fica registrado no README e na skill.
 - Pasta `C:\Users\Black\Documents\aila-agente\docs\capturas_design_paginas\` (criar), uma pasta por
@@ -48,8 +78,9 @@ Detalhe em `design.md`; origem literal em `contexto\decisoes-fechadas.md`.
 - O projeto é a própria AILA: nada de pasta paralela, nada de trocar stack.
   Python do projeto: `C:\Users\Black\Documents\aila-agente\venv\Scripts\python.exe`.
 - Caíram por decisão dele: "sem dependência nova" e "medir pelo MCP".
-- Nada instalado ainda (verificado 04/12/2026): `playwright` e `Pillow` fora do
-  venv, `docs\capturas_design_paginas\` inexistente.
+- Ambiente (verificado 07/12/2026): `playwright` fora do
+  venv; `Pillow` 12.3.0 JÁ está instalado (não baixa nada);
+  `docs\capturas_design_paginas\` inexistente.
 
 ## Onde desenvolver
 Projeto existente: `C:\Users\Black\Documents\aila-agente` (Windows + PowerShell).
@@ -60,7 +91,8 @@ Projeto existente: `C:\Users\Black\Documents\aila-agente` (Windows + PowerShell)
   `C:\Users\Black\Documents\aila-agente\core\agent.py` (bloco novo de gatilhos).
 - ALTERAR `C:\Users\Black\Documents\aila-agente\requirements.txt` (playwright,
   Pillow) e `C:\Users\Black\Documents\aila-agente\README.md` (download do
-  chromium ~130 MB e divisão MCP x Python).
+  Chrome do sistema como caminho principal, chromium só como fallback e a
+  divisão MCP x Python).
 - NOVO `C:\Users\Black\Documents\aila-agente\skills\captura-design\SKILL.md`.
 - ALTERAR `C:\Users\Black\Documents\aila-agente\core\prompts\CAPACIDADES_ATUAIS.md`
   (índice de skills e lista de tools).
@@ -76,7 +108,9 @@ Depois de mexer em registry/seletor é preciso REINICIAR o processo da AILA.
 | C:\Users\Black\Documents\aila-agente\docs\planos\captura-design\contexto\pedido.md | Pedido literal: intenção, itens da captura, tools a planejar | 1,3,4 |
 | C:\Users\Black\Documents\aila-agente\docs\planos\captura-design\contexto\ambiente-tools.md | Como registrar tool nova, onde está o seletor, regras de skill | 1,5 |
 | C:\Users\Black\Documents\aila-agente\docs\planos\captura-design\contexto\navegador-playwright.md | O MCP em Node, o que já existe, o que não está instalado | 2,3 |
-| C:\Users\Black\Documents\aila-agente\tools\registry.py | `TOOLS` + `FUNCTIONS`: onde entram schema e função | 1 |
+| C:\Users\Black\Documents\aila-agente\tools\registry.py | `TOOLS` + `FUNCTIONS`: onde entram schema e função; linha 317 executa a tool de forma SÍNCRONA (`FUNCTIONS[name](**arguments)`) | 1,2 |
+| C:\Users\Black\Documents\aila-agente\venv\Scripts\python.exe | Python do projeto (3.14.4): conferir a versão e se há wheel do Playwright pronta para cp314 | 2 |
+| C:\Program Files\Google\Chrome\Application\chrome.exe | Chrome do sistema usado pelo caminho principal (`channel="chrome"`); só conferir que existe | 2 |
 | C:\Users\Black\Documents\aila-agente\core\agent.py | `_selecionar_tools` (linha 367) e o padrão dos blocos `adicionar(...)` | 1,5 |
 | C:\Users\Black\Documents\aila-agente\tools\mcp_bridge.py | Servidor MCP `navegador` (linhas 86-116) e como o bridge expõe tools MCP | 2 |
 | C:\Users\Black\Documents\aila-agente\tools\README.md | Regra "um arquivo por ferramenta" e documentação de capacidades | 1 |
@@ -108,25 +142,44 @@ desenvolvedor PARA e reporta o que falta, sem busca ampla.
 
 ### Etapa 2 — Motor instalado, tokens reais, tecnologias e screenshots
 - Dono: backend
-- Entregar: `playwright` e `Pillow` no `requirements.txt` e o
-  `playwright install chromium` documentado no `README.md`;
+- Entregar: PRIMEIRO provar a instalação: `Pillow` 12.3.0 JÁ está instalado no
+  venv (verificado 07/12/2026) e não baixa nada — fica no `requirements.txt` só
+  por reprodutibilidade. Depois, a instalação:
+  `pip install playwright` tem de entregar wheel cp314 sem compilar (se não houver
+  wheel, PARA e reporta, sem tentar build); `README.md` documentando o Chrome do
+  sistema como caminho principal e o chromium como fallback. Só então o código:
   `capturar_design_site(url, nome)` rodando Playwright do Python na thread
-  (`run_in_threadpool`), com as chamadas sempre na mesma ordem, gravando direto
-  em disco; grava `captura.json`, `design.json` (paleta com frequência, escala
+  própria (`concurrent.futures.ThreadPoolExecutor`, `sync_playwright` instanciado
+  dentro da thread e `.result(timeout=...)`), com as chamadas sempre na mesma
+  ordem, gravando direto
+  em disco; timeout duro de 30s por página (navegação e carregamento) e timeout
+  total de 120s para a captura — ao estourar, aborta, NÃO publica pasta e o erro
+  nomeia a etapa que estourou; grava `captura.json`, `design.json` (paleta com
+  frequência, escala
   tipográfica, espaçamentos, raios, sombras, glow/blur, container, breakpoints),
   `tecnologias.json` e `assets/` com 1440/768/390; devolve resumo de ~10 linhas;
   bloqueio headless → `channel="chrome"` + user-agent real; exigência de login →
-  status `precisa_interacao` sem gravar; grava em área temporária e só publica a
+  status `precisa_interacao`, sem gravar; anti-bot detectado (título/HTML de
+  desafio, HTTP 403/429, conteúdo útil praticamente vazio) → status
+  `bloqueado_anti_bot`, com motivo gravado e próximo passo "retomar pelo MCP do
+  navegador", sem publicar pasta; grava em área temporária e só publica a
   pasta completa.
 - Pronto quando: peço a captura de uma URL pública e recebo um resumo curto (não
   o JSON completo); a pasta criada tem os quatro itens e os três prints abrem;
   confiro 3 cores e 2 fontes do `design.json` contra a página e batem; a paleta
   mostra quais cores mais aparecem; uma URL que exige login devolve
   `precisa_interacao` e nenhuma pasta é criada; URL inacessível é recusada com
-  erro e nada é gravado.
+  erro e nada é gravado; uma URL atrás de anti-bot devolve `bloqueado_anti_bot`
+  com o motivo escrito, nenhuma pasta publicada e a sugestão de retomar pelo MCP
+  do navegador; o `captura.json` mostra que o navegador usado foi o Chrome do
+  sistema (`channel="chrome"`), não o chromium baixado; uma página que não
+  carrega é abortada em 30s, o erro diz qual etapa estourou e nenhuma pasta é
+  publicada.
 - Leia: design.md, contexto\decisoes-fechadas.md,
   contexto\navegador-playwright.md, tools\mcp_bridge.py (linhas 86-116),
-  requirements.txt, README.md
+  requirements.txt, README.md, tools\registry.py (linha 317), core\agent.py
+  (linhas 1070 e 1384), venv\Scripts\python.exe, Chrome do sistema
+  (C:\Program Files\Google\Chrome\Application\chrome.exe)
 - Depende de: Etapa 1
 
 ### Etapa 3 — Estrutura, movimento, resumo e imagens
@@ -135,12 +188,18 @@ desenvolvedor PARA e reporta o que falta, sem busca ampla.
   posição/tamanho e papel inferido + wireframe ASCII), `movimento.md`
   (transições, hovers, @keyframes, easings, padrão de entrada, revelação no
   scroll), a lista das imagens referenciadas com URL e dimensões em `assets/`, e
-  `resumo.md` em português explicando por que aquela estrutura funciona.
+  `resumo.md` em português explicando por que aquela estrutura funciona. A
+  extração de estrutura/tokens lê no máximo 3000 nós por página — o excedente é
+  descartado e o `captura.json` registra que houve corte; o download de imagens
+  tem 10s por imagem e 45s no total, somado ao teto já travado de 20 imagens /
+  2 MB por imagem / 30 MB, e o que não entrar fica registrado com o motivo.
 - Pronto quando: abro a pasta de uma captura real e os arquivos existem; o
   wireframe segue a mesma ordem das seções que vejo navegando na página;
   `movimento.md` cita ao menos um hover e um easing verdadeiros; `resumo.md` traz
   o "por que funciona" em português, sem código; `ler_captura` devolve o conteúdo
-  dos três arquivos novos.
+  dos três arquivos novos; o `captura.json` de uma página grande declara quantos
+  nós foram lidos e quantos ficaram de fora do corte, e quantas imagens entraram
+  e quais ficaram de fora com o motivo.
 - Leia: design.md, contexto\pedido.md, contexto\decisoes-fechadas.md,
   contexto\navegador-playwright.md
 - Depende de: Etapa 2

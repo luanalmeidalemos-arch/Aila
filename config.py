@@ -44,9 +44,12 @@ CLASSIFICADOR_PROMPT_COMPACTO = _flag("CLASSIFICADOR_PROMPT_COMPACTO", True)
 AILA_PASSOS = _flag("AILA_PASSOS", True)
 CLASSIFICADOR_MSGS = _limite_contexto("CLASSIFICADOR_MSGS", 6)
 CLASSIFICADOR_CHARS_MSG = _limite_contexto("CLASSIFICADOR_CHARS_MSG", 500)
+# Espera por silêncio antes de enviar a fala. O "curto" só vale com o modo
+# adaptativo ligado e PRECISA ser menor que o normal: com o normal em 1.0,
+# o antigo 1.5 fazia o adaptativo esperar mais justamente no fim de frase.
 VOZ_SILENCIO_ENVIO_S = _segundos_env("VOZ_SILENCIO_ENVIO_S", 1.0)
 VOZ_SILENCIO_ADAPTATIVO = _flag("VOZ_SILENCIO_ADAPTATIVO", False)
-VOZ_SILENCIO_CURTO_S = _segundos_env("VOZ_SILENCIO_CURTO_S", 1.5)
+VOZ_SILENCIO_CURTO_S = _segundos_env("VOZ_SILENCIO_CURTO_S", 0.6)
 
 try:
     VOZ_MAX_CHARS = max(0, int(os.environ.get("VOZ_MAX_CHARS", "450")))

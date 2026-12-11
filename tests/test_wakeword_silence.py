@@ -35,8 +35,11 @@ class WakewordSilenceTests(unittest.TestCase):
             3.0,
         )
 
-    def test_adaptive_mode_off_preserves_default_wait(self):
-        self.assertEqual(SEND_AFTER_SILENCE_SECONDS, 3.0)
+    def test_send_delay_follows_config(self):
+        # O default vive em config.VOZ_SILENCIO_ENVIO_S (caiu de 3.0 para 1.0 no
+        # commit 6b2c161, de latência); comparar com o config evita repetir o
+        # número à mão e não quebra a cada ajuste de UX de voz.
+        self.assertEqual(SEND_AFTER_SILENCE_SECONDS, config.VOZ_SILENCIO_ENVIO_S)
         for text in ("Tudo certo?", "Tudo certo.", "Tudo certo!"):
             with self.subTest(text=text):
                 self.assertEqual(

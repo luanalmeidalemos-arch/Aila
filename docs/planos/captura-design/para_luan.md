@@ -8,13 +8,17 @@ qualidade — sem clonar e sem adivinhar cor de imagem.
 
 ## O que ficou decidido com você hoje
 - Navegador: Playwright do Python, dentro do próprio programa — a opção firme
-  que você pediu. Instala uma vez: `playwright`, `Pillow` e o Chromium (~130 MB).
+  que você pediu. O `playwright` é instalado no Python; o `Pillow` já está
+  instalado e não baixa nada. O Chromium (~130 MB) só é baixado se o computador
+  não tiver Chrome — com Chrome, nada é baixado.
 - O navegador do MCP continua sendo o meu (abrir, clicar, logar); o Python é o
   que repete e mede.
 - A captura gasta pouco da minha memória de conversa: recebo só um resumo de
   ~10 linhas; o JSON completo nunca entra no contexto.
 - Site que pede login não vira captura: registro "precisa_interacao" e sigo com
-  você pelo MCP.
+  você pelo MCP. Site com bloqueio anti-robô também não vira captura: registro
+  "bloqueado_anti_bot" com o motivo e retomo pelo MCP — nunca entrego pasta
+  pela metade.
 - Captura por print é análise, não roubo de cor: primeiro o laudo (que página é,
   que negócio parece, o que puxa o olho, clima, o que tem de novo), depois os
   números; cores medidas pixel a pixel; o não medido vem marcado ESTIMADO.
@@ -37,8 +41,9 @@ qualidade — sem clonar e sem adivinhar cor de imagem.
 5. A skill da AILA e o teste de ponta a ponta, do pedido ao arquivo pronto.
 
 ## Decisões que dependem de você
-- Só uma: aprovar a instalação do motor (`playwright` + `Pillow` + Chromium,
-  ~130 MB) e a implementação nas 5 etapas. Nada mais está em aberto.
+- Só uma: aprovar a instalação do motor (`playwright`; o `Pillow` já está lá),
+  e a implementação nas 5 etapas. O Chromium (~130 MB) só entra se faltar o
+  Chrome na máquina. Nada mais está em aberto.
 
 ## Como você vai saber que ficou pronto
 - Você diz "captura o DNA visual desse site: <endereço>" e, sem explicar mais
@@ -48,9 +53,11 @@ qualidade — sem clonar e sem adivinhar cor de imagem.
 - Uma captura com um campo apagado é recusada, dizendo o campo.
 
 ## Riscos
-O Chromium é download à parte (~130 MB) e precisa de internet uma vez. Sites que
+O Chromium (~130 MB) é download à parte — só quando falta o Chrome — e precisa de
+internet uma vez. Sites que
 só mostram conteúdo ao rolar, ou que bloqueiam robô, podem sair incompletos na
-primeira versão.
+primeira versão. E a captura tem prazo: 30s por página e 120s no total; ao
+estourar, ela desiste, não deixa pasta pela metade e diz em que ponto parou.
 
 ## Onde as coisas ficam
 - Projeto: C:\Users\Black\Documents\aila-agente

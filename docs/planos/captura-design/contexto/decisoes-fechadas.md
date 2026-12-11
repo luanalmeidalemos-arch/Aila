@@ -12,7 +12,9 @@ Não reabrir nenhuma delas.
   as chamadas sempre na mesma ordem, gravando direto em disco. Devolve à LLM
   apenas um resumo curto (~10 linhas); o JSON completo NUNCA volta para o
   contexto da LLM — economia de tokens é requisito.
-- Usar `sync_playwright` em thread (`run_in_threadpool`) para não estourar o
+- Usar `sync_playwright` em thread própria (`concurrent.futures.ThreadPoolExecutor`,
+   stdlib), instanciado DENTRO da thread, com `.result(timeout=...)` — correção de
+   07/12/2026 — para não estourar o
   event loop do FastAPI.
 - Usar `channel="chrome"` e user-agent real quando houver bloqueio headless;
   devolver status `precisa_interacao` quando a página exigir login, para a AILA

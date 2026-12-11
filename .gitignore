@@ -91,3 +91,6 @@ experiments/
 .vscode/
 .idea/
 *.code-workspace
+
+# Capturas de design (prints e imagens baixadas, dezenas de MB)
+docs/capturas_design_paginas/
