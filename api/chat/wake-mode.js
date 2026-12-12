@@ -43,7 +43,7 @@
         button.disabled = disabled;
         button.classList.toggle("escuta-ativa", running);
         button.setAttribute("aria-pressed", String(running));
-        if (label) label.textContent = running ? "Escuta ligada" : "Escuta desligada";
+        if (label) label.textContent = running ? "Aila On" : "Aila Off";
         const dica = running ? "Desligar escuta contínua" : "Ligar escuta contínua";
         button.setAttribute("aria-label", dica);
         button.title = dica;

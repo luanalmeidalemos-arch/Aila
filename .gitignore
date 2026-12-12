@@ -94,3 +94,6 @@ experiments/
 
 # Capturas de design (prints e imagens baixadas, dezenas de MB)
 docs/capturas_design_paginas/
+ 
+#gravacoes-de-voz-do-chat-privadas 
+data/voice_messages/ 

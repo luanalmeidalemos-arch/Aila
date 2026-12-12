@@ -97,12 +97,17 @@ const overlay = document.getElementById("overlay");
 const menuBtn = document.getElementById("menu-btn");
 const sidebarToggle = document.getElementById("sidebar-toggle");
 const page = document.querySelector(".page");
-const voiceToggle = document.getElementById("voice-toggle");
-const voiceToggleLabel = document.getElementById("voice-toggle-label");
+const wakeToggle = document.getElementById("wake-toggle");
 const voiceCancel = document.getElementById("voice-cancel");
 const voiceStatus = document.getElementById("voice-status");
 const voiceLog = document.getElementById("voice-log");
 const voiceResetBtn = document.getElementById("voice-reset");
+const recordBtn = document.getElementById("record-btn");
+const recordTools = document.getElementById("record-tools");
+const recordTimer = document.getElementById("record-timer");
+const recordCancelBtn = document.getElementById("record-cancel");
+const recordStatus = document.getElementById("record-status");
+const recordingWaveform = document.getElementById("recording-waveform");
 const conversationListEl = document.getElementById("conversation-list");
 const conversationEmptyEl = document.getElementById("conversation-empty");
 const conversationNewBtn = document.getElementById("conversation-new");
@@ -119,6 +124,31 @@ let manualVoiceObjectUrl = null;
 let manualVoiceRetryButton = null;
 let voiceAudioContext = null;
 let pararAnaliseMicrofone = null;
+let voiceResetting = false;
+let voiceStatusFeedbackTimer = null;
+let textAudioRecorder = null;
+let textAudioStream = null;
+let textAudioChunks = [];
+let textAudioStartedAt = 0;
+let textAudioTimer = null;
+let textAudioStartGeneration = 0;
+let textAudioCanceled = false;
+let textAudioBusy = false;
+let textAudioProcessQueued = false;
+let pendingTextAudio = null;
+let textAudioAvailable = false;
+let textAudioCleanupPromise = null;
+let waveformAudioContext = null;
+let waveformSource = null;
+let waveformAnalyser = null;
+let waveformFrame = null;
+let waveformActive = false;
+let waveformClosePromise = null;
+let waveformBars = [];
+const textAudioObjectUrls = new Map();
+const VOICE_INITIAL_STATUS = "Grave uma fala ou ligue a escuta contínua: diga “AILA” e depois fale.";
+const TEXT_AUDIO_MAX_BYTES = 25 * 1024 * 1024;
+const TEXT_AUDIO_MAX_DURATION_MS = 300_000;
 
 function setEstado(novo, origemMotivo = "desconhecida") {
     if (!Object.hasOwn(ESTADOS_AILA, novo)) {
@@ -452,21 +482,6 @@ if (sidebarToggle && page) {
     });
 }
 
-function definirEstadoBotaoVoz({ gravando = false, ocupado = false, texto } = {}) {
-    if (!voiceToggle) return;
-    voiceToggle.disabled = ocupado;
-    voiceToggle.classList.toggle("gravando", gravando);
-    voiceToggle.setAttribute("aria-pressed", String(gravando));
-    if (voiceCancel) {
-        voiceCancel.hidden = !gravando;
-        voiceCancel.disabled = ocupado;
-    }
-    if (voiceToggleLabel && texto) voiceToggleLabel.textContent = texto;
-    if (texto) {
-        voiceToggle.setAttribute("aria-label", texto);
-        voiceToggle.title = texto;
-    }
-}
 
 function limparReproducaoVozManual() {
     manualVoiceRetryButton?.remove();
@@ -488,106 +503,6 @@ function obterTipoGravacao() {
         .find(tipo => MediaRecorder.isTypeSupported(tipo)) || "";
 }
 
-async function alternarModoVoz() {
-    if (voiceBusy || !voiceToggle) return;
-    if (window.AILAWakeMode?.active) {
-        if (voiceStatus) voiceStatus.textContent = "Desligue a escuta contínua antes de iniciar uma gravação manual.";
-        return;
-    }
-    if (window.AILAWakeMode?.reconnecting) window.AILAWakeMode.stop();
-
-    if (voiceRecorder?.state === "recording") {
-        definirEstadoBotaoVoz({ ocupado: true, texto: "Enviando…" });
-        if (voiceStatus) voiceStatus.textContent = "Transcrevendo e preparando a resposta da AILA...";
-        voiceRecorder.stop();
-        return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-        if (voiceStatus) voiceStatus.textContent = !window.isSecureContext
-            ? "O microfone exige HTTPS na rede local. Em localhost, a conexão pode ser HTTP."
-            : "Este navegador não oferece gravação de voz compatível.";
-        return;
-    }
-
-    if (voiceTurnBusy || conversationBusy) return;
-    limparReproducaoVozManual();
-    try {
-        manualVoiceConversationId = await garantirConversaVoz();
-    } catch (erro) {
-        if (voiceStatus) voiceStatus.textContent = `Não consegui preparar a conversa: ${erro.message}`;
-        return;
-    }
-    setVoiceTurnBusy(true);
-
-    // Retoma o contexto durante o gesto do usuário para respeitar a política do navegador.
-    prepararContextoAudioVoz();
-
-    try {
-        voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!document.getElementById("view-aila")?.classList.contains("active")) {
-            voiceStream.getTracks().forEach(track => track.stop());
-            voiceStream = null;
-            setVoiceTurnBusy(false);
-            return;
-        }
-        const tipo = obterTipoGravacao();
-        pararAnaliseMicrofone?.();
-        pararAnaliseMicrofone = await acompanharMicrofoneNoGrafico(voiceStream);
-        voiceRecorder = new MediaRecorder(voiceStream, tipo ? { mimeType: tipo } : undefined);
-        cancelarAoPararVoz = false;
-        voiceChunks = [];
-        voiceRecorder.addEventListener("dataavailable", evento => {
-            if (evento.data?.size) voiceChunks.push(evento.data);
-            if (voiceRecorder?.state === "recording") setEstado("ouvindo", "gravacao-manual");
-        });
-        voiceRecorder.addEventListener("stop", () => {
-            const mime = voiceRecorder?.mimeType || tipo || "audio/webm";
-            const gravacao = new Blob(voiceChunks, { type: mime });
-            pararAnaliseMicrofone?.();
-            pararAnaliseMicrofone = null;
-            voiceStream?.getTracks().forEach(track => track.stop());
-            voiceStream = null;
-            voiceRecorder = null;
-            voiceChunks = [];
-            if (cancelarAoPararVoz) {
-                cancelarAoPararVoz = false;
-                manualVoiceConversationId = null;
-                setVoiceTurnBusy(false);
-                setEstado("ociosa", "gravacao-cancelada");
-                return;
-            }
-            if (!gravacao.size) {
-                setEstado("erro", "gravacao-vazia");
-                definirEstadoBotaoVoz({ texto: "Falar" });
-                if (voiceStatus) voiceStatus.textContent = "Não recebi áudio. Toque para tentar novamente.";
-                manualVoiceConversationId = null;
-                setVoiceTurnBusy(false);
-                return;
-            }
-            processarAudioVoz(gravacao, manualVoiceConversationId);
-        }, { once: true });
-        voiceRecorder.start();
-        setEstado("ouvindo", "gravacao-manual");
-        definirEstadoBotaoVoz({ gravando: true, texto: "Enviar" });
-        if (voiceStatus) voiceStatus.textContent = "Estou ouvindo. Toque novamente quando terminar de falar.";
-    } catch (erro) {
-        pararAnaliseMicrofone?.();
-        pararAnaliseMicrofone = null;
-        voiceStream?.getTracks().forEach(track => track.stop());
-        voiceStream = null;
-        voiceRecorder = null;
-        manualVoiceConversationId = null;
-        setVoiceTurnBusy(false);
-        setEstado("erro", "falha-ao-abrir-microfone");
-        definirEstadoBotaoVoz({ texto: "Falar" });
-        if (voiceStatus) {
-            voiceStatus.textContent = erro.name === "NotAllowedError"
-                ? "Permita o acesso ao microfone para usar o modo de voz."
-                : `Não consegui acessar o microfone: ${erro.message}`;
-        }
-    }
-}
 
 async function converterGravacaoParaWav16k(gravacao) {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -648,10 +563,480 @@ async function converterGravacaoParaWav16k(gravacao) {
     return new Blob([wav], { type: "audio/wav" });
 }
 
+function formatarDuracaoAudio(milissegundos) {
+    const segundos = Math.floor(milissegundos / 1000);
+    return `${String(Math.floor(segundos / 60)).padStart(2, "0")}:${String(segundos % 60).padStart(2, "0")}`;
+}
+
+function definirStatusGravacao(texto) {
+    if (recordStatus) recordStatus.textContent = texto;
+}
+
+function prepararWaveform() {
+    if (!recordingWaveform) return;
+    recordingWaveform.replaceChildren();
+    waveformBars = Array.from({ length: 28 }, () => {
+        const barra = document.createElement("span");
+        barra.className = "recording-waveform-bar";
+        barra.style.height = "4px";
+        recordingWaveform.appendChild(barra);
+        return barra;
+    });
+}
+
+function iniciarWaveform() {
+    if (waveformActive) return;
+    waveformActive = true;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass || !textAudioStream || !waveformBars.length) return;
+
+    try {
+        waveformAudioContext = new AudioContextClass();
+        waveformSource = waveformAudioContext.createMediaStreamSource(textAudioStream);
+        waveformAnalyser = waveformAudioContext.createAnalyser();
+        waveformAnalyser.fftSize = 64;
+        waveformSource.connect(waveformAnalyser);
+        const bins = new Uint8Array(waveformAnalyser.frequencyBinCount);
+        const atualizarBarras = () => {
+            if (!waveformActive || !waveformAnalyser) return;
+            waveformAnalyser.getByteFrequencyData(bins);
+            waveformBars.forEach((barra, indice) => {
+                const inicio = Math.floor(indice * bins.length / waveformBars.length);
+                const fim = Math.max(inicio + 1, Math.floor((indice + 1) * bins.length / waveformBars.length));
+                let soma = 0;
+                for (let bin = inicio; bin < fim; bin += 1) soma += bins[bin];
+                const media = soma / (fim - inicio);
+                barra.style.height = `${4 + Math.round(media / 255 * 30)}px`;
+            });
+            waveformFrame = window.requestAnimationFrame(atualizarBarras);
+        };
+        if (waveformAudioContext.state === "suspended") {
+            waveformAudioContext.resume().catch(() => {
+                definirStatusGravacao("Gravando. A visualização do microfone não está disponível; Enviar áudio e Cancelar continuam funcionando.");
+            });
+        }
+        waveformFrame = window.requestAnimationFrame(atualizarBarras);
+    } catch (error) {
+        waveformActive = false;
+        const fechamento = pararWaveform();
+        waveformActive = true;
+        fechamento.catch(() => {
+            definirStatusGravacao("Não consegui encerrar a visualização de áudio. Cancele a gravação e tente novamente.");
+        });
+        waveformBars.forEach(barra => { barra.style.height = "4px"; });
+        definirStatusGravacao("Gravando. A visualização do microfone não está disponível; Enviar áudio e Cancelar continuam funcionando.");
+    }
+}
+
+function pararWaveform() {
+    waveformActive = false;
+    if (waveformFrame !== null) window.cancelAnimationFrame(waveformFrame);
+    waveformFrame = null;
+    const fonte = waveformSource;
+    const analisador = waveformAnalyser;
+    const contexto = waveformAudioContext;
+    waveformSource = null;
+    waveformAnalyser = null;
+    waveformAudioContext = null;
+    try { fonte?.disconnect(); } catch (_) {}
+    try { analisador?.disconnect(); } catch (_) {}
+    waveformBars.forEach(barra => { barra.style.height = "4px"; });
+    if (contexto && contexto.state !== "closed") {
+        waveformClosePromise = contexto.close().finally(() => { waveformClosePromise = null; });
+    }
+    return waveformClosePromise || Promise.resolve();
+}
+
+function atualizarControlesGravacaoTexto() {
+    if (!recordBtn) return;
+    const gravando = textAudioRecorder?.state === "recording";
+    const pendente = Boolean(pendingTextAudio);
+    const transferirFoco = gravando && document.activeElement === recordBtn;
+    recordBtn.disabled = (textAudioBusy && !gravando) || conversationBusy || conversationLoading || !conversationReady;
+    recordBtn.classList.toggle("gravando", gravando);
+    recordBtn.setAttribute("aria-pressed", String(gravando));
+    if (gravando) {
+        recordBtn.textContent = "Parar e enviar";
+        recordBtn.setAttribute("aria-label", "Parar gravação e enviar para transcrição");
+        recordBtn.title = "Parar gravação e enviar";
+    } else if (textAudioBusy) {
+        recordBtn.textContent = "🎙";
+        recordBtn.setAttribute("aria-label", "Processando gravação");
+        recordBtn.title = "Processando gravação";
+    } else if (pendente) {
+        // Pendência não muda o rótulo: o microfone continua sendo o de gravar.
+        recordBtn.textContent = "🎙";
+        recordBtn.setAttribute("aria-label", "Iniciar gravação de áudio");
+        recordBtn.title = "Iniciar gravação de áudio";
+    } else {
+        recordBtn.textContent = "🎙";
+        recordBtn.setAttribute("aria-label", "Iniciar gravação de áudio");
+        recordBtn.title = "Iniciar gravação de áudio";
+    }
+    inputArea.hidden = gravando;
+    recordBtn.hidden = gravando || !textAudioAvailable;
+    if (recordTools) recordTools.hidden = !gravando;
+    if (recordTimer && pendente) {
+        recordTimer.textContent = formatarDuracaoAudio(pendingTextAudio.durationMs);
+    }
+    if (recordCancelBtn) recordCancelBtn.disabled = textAudioBusy && !gravando;
+    if (gravando) iniciarWaveform();
+    setSendEnabled();
+    if (transferirFoco) sendBtn.focus({ preventScroll: true });
+}
+
+function liberarCapturaTexto() {
+    clearInterval(textAudioTimer);
+    textAudioTimer = null;
+    if (textAudioCleanupPromise) return textAudioCleanupPromise;
+    const stream = textAudioStream;
+    textAudioStream = null;
+    const cleanup = (async () => {
+        try {
+            await pararWaveform();
+        } finally {
+            stream?.getTracks().forEach(track => track.stop());
+        }
+    })();
+    textAudioCleanupPromise = cleanup.finally(() => { textAudioCleanupPromise = null; });
+    return textAudioCleanupPromise;
+}
+
+async function cancelarGravacaoTexto(mensagem = "Gravação cancelada. O áudio foi descartado.") {
+    textAudioStartGeneration += 1;
+    pendingTextAudio = null;
+    textAudioProcessQueued = false;
+    textAudioBusy = true;
+    if (textAudioRecorder) {
+        textAudioCanceled = true;
+        if (textAudioRecorder.state === "recording") {
+            try { textAudioRecorder.stop(); } catch (_) {}
+        }
+    } else {
+        textAudioChunks = [];
+        textAudioCanceled = false;
+    }
+    try {
+        await liberarCapturaTexto();
+    } catch (error) {
+        mensagem = `Não consegui encerrar a visualização de áudio: ${error.message}`;
+        showToast(mensagem);
+    }
+    textAudioBusy = false;
+    if (recordTimer) recordTimer.textContent = "00:00";
+    definirStatusGravacao(mensagem);
+    atualizarControlesGravacaoTexto();
+    setSendEnabled();
+}
+
+async function iniciarGravacaoTexto() {
+    if (textAudioBusy || conversationBusy || conversationLoading || !conversationReady) return;
+    if (pendingTextAudio) {
+        pendingTextAudio = null;
+        textAudioProcessQueued = false;
+        if (recordTimer) recordTimer.textContent = "00:00";
+        atualizarControlesGravacaoTexto();
+    }
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        definirStatusGravacao("Este navegador não oferece gravação de áudio. Tente usar um navegador atualizado.");
+        return;
+    }
+
+    textAudioBusy = true;
+    const generation = ++textAudioStartGeneration;
+    definirStatusGravacao("Aguardando permissão para acessar o microfone…");
+    atualizarControlesGravacaoTexto();
+    setSendEnabled();
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (generation !== textAudioStartGeneration || viewAtual !== "chat") {
+            stream.getTracks().forEach(track => track.stop());
+            return;
+        }
+        textAudioStream = stream;
+        const tipo = obterTipoGravacao();
+        const recorder = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
+        textAudioRecorder = recorder;
+        textAudioChunks = [];
+        textAudioCanceled = false;
+        recorder.addEventListener("dataavailable", evento => {
+            if (evento.data?.size) textAudioChunks.push(evento.data);
+            const tamanho = textAudioChunks.reduce((total, parte) => total + parte.size, 0);
+            if (tamanho > TEXT_AUDIO_MAX_BYTES && recorder.state === "recording") {
+                void cancelarGravacaoTexto("A gravação ultrapassou 25 MB e foi descartada. Grave um áudio mais curto.").catch(error => {
+                    showToast(`Não consegui encerrar a gravação: ${error.message}`);
+                });
+                showToast("A gravação ultrapassou o limite de 25 MB.");
+            }
+        });
+        recorder.addEventListener("error", async evento => {
+            textAudioCanceled = true;
+            textAudioRecorder = null;
+            textAudioChunks = [];
+            try {
+                await liberarCapturaTexto();
+            } catch (error) {
+                definirStatusGravacao(`Não consegui encerrar a captura de áudio: ${error.message}`);
+            }
+            textAudioBusy = false;
+            const mensagem = `A gravação falhou: ${evento.error?.message || "erro desconhecido"}. Tente novamente.`;
+            definirStatusGravacao(mensagem);
+            showToast(mensagem);
+            atualizarControlesGravacaoTexto();
+            setSendEnabled();
+        });
+        recorder.addEventListener("stop", async () => {
+            const duracaoMs = Math.min(Date.now() - textAudioStartedAt, TEXT_AUDIO_MAX_DURATION_MS);
+            const blob = new Blob(textAudioChunks, { type: recorder.mimeType || tipo || "audio/webm" });
+            textAudioChunks = [];
+            textAudioRecorder = null;
+            try {
+                await liberarCapturaTexto();
+            } catch (error) {
+                textAudioBusy = false;
+                textAudioCanceled = false;
+                definirStatusGravacao(`Não consegui encerrar a captura de áudio: ${error.message}`);
+                showToast("Não consegui liberar o microfone. Tente novamente.");
+                atualizarControlesGravacaoTexto();
+                setSendEnabled();
+                return;
+            }
+            if (textAudioCanceled) {
+                textAudioCanceled = false;
+                textAudioBusy = false;
+                atualizarControlesGravacaoTexto();
+                setSendEnabled();
+                return;
+            }
+            if (!blob.size) {
+                textAudioBusy = false;
+                definirStatusGravacao("Não recebi áudio. Verifique o microfone e tente novamente.");
+                atualizarControlesGravacaoTexto();
+                setSendEnabled();
+                return;
+            }
+            pendingTextAudio = { blob, durationMs: duracaoMs };
+            textAudioBusy = false;
+            if (recordTimer) recordTimer.textContent = formatarDuracaoAudio(duracaoMs);
+            void processarAudioTextoPendente();
+        }, { once: true });
+
+        textAudioStartedAt = Date.now();
+        recorder.start(1000);
+        if (recordTimer) recordTimer.textContent = "00:00";
+        textAudioTimer = window.setInterval(() => {
+            const decorrido = Date.now() - textAudioStartedAt;
+            if (recordTimer) recordTimer.textContent = formatarDuracaoAudio(decorrido);
+            if (decorrido >= TEXT_AUDIO_MAX_DURATION_MS && recorder.state === "recording") {
+                definirStatusGravacao("Limite de 5 minutos atingido. Enviando a gravação para transcrição…");
+                try {
+                    recorder.stop();
+                } catch (error) {
+                    void cancelarGravacaoTexto(`Não consegui parar a gravação: ${error.message}`).catch(cleanupError => {
+                        showToast(`Não consegui encerrar a gravação: ${cleanupError.message}`);
+                    });
+                }
+            }
+        }, 250);
+        definirStatusGravacao("Gravando. Clique em “Enviar áudio” para transcrever, em “Cancelar” para descartar, ou pressione Esc.");
+        atualizarControlesGravacaoTexto();
+    } catch (error) {
+        try {
+            await liberarCapturaTexto();
+        } catch (cleanupError) {
+            showToast(`Não consegui liberar o microfone: ${cleanupError.message}`);
+        }
+        textAudioRecorder = null;
+        textAudioChunks = [];
+        textAudioBusy = false;
+        const mensagem = error.name === "NotAllowedError" || error.name === "PermissionDeniedError"
+            ? "Permita o acesso ao microfone nas configurações do navegador e tente novamente."
+            : !window.isSecureContext
+                ? "O microfone exige HTTPS na rede local. Em localhost, a conexão pode ser HTTP."
+                : `Não consegui acessar o microfone: ${error.message}`;
+        definirStatusGravacao(mensagem);
+        showToast(mensagem);
+        atualizarControlesGravacaoTexto();
+        setSendEnabled();
+    }
+}
+
+function agendarProcessamentoAudioTextoPendente() {
+    if (!textAudioProcessQueued) return;
+    if (!pendingTextAudio) {
+        textAudioProcessQueued = false;
+        return;
+    }
+    if (textAudioBusy || conversationBusy || conversationLoading) return;
+
+    textAudioProcessQueued = false;
+    window.setTimeout(() => {
+        void processarAudioTextoPendente().catch(error => {
+            textAudioBusy = false;
+            definirStatusGravacao(`Não consegui continuar o processamento do áudio: ${error.message}`);
+            showToast(`Não consegui processar o áudio: ${error.message}`);
+            atualizarControlesGravacaoTexto();
+            setSendEnabled();
+        });
+    }, 0);
+}
+
+async function processarAudioTextoPendente() {
+    if (!pendingTextAudio) {
+        textAudioProcessQueued = false;
+        return;
+    }
+    if (textAudioBusy || conversationBusy || conversationLoading) {
+        textAudioProcessQueued = true;
+        atualizarControlesGravacaoTexto();
+        setSendEnabled();
+        return;
+    }
+
+    const audioPendente = pendingTextAudio;
+    let etapa = audioPendente.text ? "salvar o áudio" : "transcrever o áudio";
+    let envioConcluido = false;
+    textAudioBusy = true;
+    try {
+        atualizarControlesGravacaoTexto();
+        setSendEnabled();
+        if (!audioPendente.text) {
+            definirStatusGravacao("Convertendo e transcrevendo o áudio…");
+            const wav = await converterGravacaoParaWav16k(audioPendente.blob);
+            if (!wav.size || wav.size > TEXT_AUDIO_MAX_BYTES) {
+                throw new Error("O áudio convertido está vazio ou excede o limite de 25 MB.");
+            }
+            const controller = new AbortController();
+            const timeout = window.setTimeout(() => controller.abort(), 180000);
+            let response;
+            try {
+                response = await fetch(`${API_BASE}/chat/audio/transcribe`, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${TOKEN}`,
+                        "Content-Type": "audio/wav",
+                    },
+                    body: wav,
+                    signal: controller.signal,
+                });
+            } finally {
+                clearTimeout(timeout);
+            }
+            let data = {};
+            try { data = await response.json(); } catch (_) {}
+            if (!response.ok || !data.ok || !data.transcript) {
+                throw new Error(data.detail || "A transcrição não retornou texto. Tente gravar novamente.");
+            }
+            audioPendente.text = data.transcript;
+        }
+
+        if (!audioPendente.audio) {
+            etapa = "salvar o áudio original";
+            let mime = (audioPendente.blob.type || "audio/webm").split(";", 1)[0].trim().toLowerCase();
+            if (mime === "audio/x-wav") mime = "audio/wav";
+            if (!["audio/webm", "audio/ogg", "audio/mp4", "audio/wav"].includes(mime)) {
+                throw new Error("O navegador gravou em um formato não suportado. Tente outro navegador.");
+            }
+            const controller = new AbortController();
+            const timeout = window.setTimeout(() => controller.abort(), 60000);
+            let response;
+            try {
+                response = await fetch(`${API_BASE}/chat/audio`, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${TOKEN}`,
+                        "Content-Type": mime,
+                        "X-Audio-Duration-Ms": String(audioPendente.durationMs),
+                    },
+                    body: audioPendente.blob,
+                    signal: controller.signal,
+                });
+            } finally {
+                clearTimeout(timeout);
+            }
+            let data = {};
+            try { data = await response.json(); } catch (_) {}
+            if (!response.ok || !data.ok || !data.audio?.file) {
+                throw new Error(data.detail || "O servidor não confirmou o salvamento do áudio.");
+            }
+            audioPendente.audio = { ...data.audio, transcript: audioPendente.text };
+        }
+
+        const { text, audio } = audioPendente;
+        const enviado = await sendMessage({ text, audio });
+        if (enviado) {
+            envioConcluido = true;
+            if (recordTimer) recordTimer.textContent = "00:00";
+            definirStatusGravacao("Áudio transcrito e enviado na conversa.");
+        } else {
+            if (!inputArea.value.trim()) inputArea.value = text;
+            definirStatusGravacao("Não foi possível enviar. A transcrição foi mantida; tente enviar novamente.");
+        }
+    } catch (error) {
+        const mensagem = error.name === "AbortError"
+            ? `O tempo limite para ${etapa} foi excedido. O áudio continua disponível para tentar novamente.`
+            : `Não consegui ${etapa}: ${error.message}. O áudio foi mantido para tentar novamente.`;
+        if (audioPendente.text && !inputArea.value.trim()) inputArea.value = audioPendente.text;
+        definirStatusGravacao(mensagem);
+        showToast(mensagem);
+    } finally {
+        if (envioConcluido && pendingTextAudio === audioPendente) pendingTextAudio = null;
+        textAudioBusy = false;
+        if (conversationBusy) setConversationBusy(false);
+        if (!pendingTextAudio && recordTimer) recordTimer.textContent = "00:00";
+        atualizarControlesGravacaoTexto();
+        setSendEnabled();
+        agendarProcessamentoAudioTextoPendente();
+    }
+}
+
+function alternarGravacaoTexto() {
+    if (textAudioRecorder?.state === "recording") {
+        definirStatusGravacao("Enviando a gravação para transcrição…");
+        sendBtn.disabled = true;
+        try {
+            textAudioRecorder.stop();
+        } catch (error) {
+            void cancelarGravacaoTexto(`Não consegui parar a gravação: ${error.message}`).catch(cleanupError => {
+                showToast(`Não consegui encerrar a gravação: ${cleanupError.message}`);
+            });
+        }
+    } else {
+        void iniciarGravacaoTexto();
+    }
+}
+
+async function handleSendButtonClick() {
+    if (textAudioRecorder?.state === "recording") {
+        alternarGravacaoTexto();
+        return;
+    }
+    if (textAudioBusy) return;
+    try {
+        await sendMessage();
+    } catch (error) {
+        showToast(`Não consegui enviar a mensagem: ${error.message}`);
+    }
+}
+
+async function cancelarAudioTextoPendente() {
+    if (textAudioRecorder?.state === "recording" || (textAudioBusy && !pendingTextAudio)) {
+        await cancelarGravacaoTexto();
+        return;
+    }
+    if (textAudioBusy) return;
+    pendingTextAudio = null;
+    textAudioProcessQueued = false;
+    if (recordTimer) recordTimer.textContent = "00:00";
+    definirStatusGravacao("Áudio descartado.");
+    atualizarControlesGravacaoTexto();
+    setSendEnabled();
+}
+
 async function processarAudioVoz(gravacao, expectedConversationId) {
     voiceBusy = true;
+    if (voiceResetBtn) voiceResetBtn.disabled = true;
     setEstado("pensando", "processamento-de-audio");
-    definirEstadoBotaoVoz({ ocupado: true, texto: "Processando…" });
     if (voiceStatus) voiceStatus.textContent = "Convertendo e enviando sua fala para a AILA...";
 
     try {
@@ -776,7 +1161,6 @@ async function processarAudioVoz(gravacao, expectedConversationId) {
         manualVoiceConversationId = null;
         if (!manualVoiceRetryButton) limparReproducaoVozManual();
         setVoiceTurnBusy(false);
-        definirEstadoBotaoVoz({ texto: "Falar" });
         if (voiceStatus && !voiceStatus.textContent.startsWith("Não consegui") && !voiceStatus.textContent.startsWith("A resposta apareceu") && !voiceStatus.textContent.startsWith("Resposta pronta")) {
             voiceStatus.textContent = "Toque no botão para falar novamente.";
         }
@@ -801,7 +1185,6 @@ function cancelarGravacaoVoz() {
     manualVoiceConversationId = null;
     setVoiceTurnBusy(false);
     setEstado("ociosa", "gravacao-cancelada");
-    definirEstadoBotaoVoz({ texto: "Falar" });
     if (voiceStatus) voiceStatus.textContent = "Gravação cancelada. O áudio não foi enviado.";
 }
 
@@ -815,7 +1198,19 @@ function showToast(msg) {
 
 // ── Botão Enviar funcional (acende quando tem mensagem) ────
 function setSendEnabled() {
-    sendBtn.disabled = !inputArea.value.trim() || !conversationReady || conversationBusy || conversationLoading;
+    const gravando = textAudioRecorder?.state === "recording";
+    sendBtn.classList.toggle("enviando-audio", gravando);
+    if (gravando) {
+        sendBtn.textContent = "Enviar áudio";
+        sendBtn.setAttribute("aria-label", "Parar a gravação e transcrever o áudio");
+        sendBtn.title = "Parar a gravação e transcrever o áudio";
+        sendBtn.disabled = !conversationReady || conversationBusy || conversationLoading;
+        return;
+    }
+    sendBtn.textContent = "Enviar";
+    sendBtn.setAttribute("aria-label", "Enviar mensagem");
+    sendBtn.title = "Enviar mensagem";
+    sendBtn.disabled = !inputArea.value.trim() || !conversationReady || conversationBusy || conversationLoading || textAudioBusy;
 }
 
 function atualizarSaudacao() {
@@ -1225,6 +1620,7 @@ function showView(nome) {
     if (!VIEWS.includes(nome)) return;
     viewAtual = nome;
     sidebar?.classList.toggle("chat-route", nome === "chat");
+    sidebar?.classList.toggle("voice-route", nome === "aila");
 
     VIEWS.forEach(v => {
         const el = document.getElementById(`view-${v}`);
@@ -1239,6 +1635,11 @@ function showView(nome) {
     const chatEmBoasVindas = nome === "chat" && messageHistory.length === 0;
     if (nome !== "aila") {
         if (voiceRecorder?.state === "recording") cancelarGravacaoVoz();
+    }
+    if (nome !== "chat" && (textAudioRecorder?.state === "recording" || (textAudioBusy && !pendingTextAudio))) {
+        void cancelarGravacaoTexto("Gravação cancelada ao sair do chat.").catch(error => {
+            showToast(`Não consegui encerrar a gravação: ${error.message}`);
+        });
     }
     ajustarLayoutInicialChat(chatEmBoasVindas);
     ajustarPosicaoGrafico(nome, chatEmBoasVindas);
@@ -1283,8 +1684,23 @@ function setupRotas() {
 // Inicialização
 document.addEventListener("DOMContentLoaded", () => {
     inputArea.addEventListener("keydown", handleKeydown);
-    sendBtn.addEventListener("click", sendMessage);
-    if (voiceToggle) voiceToggle.addEventListener("click", alternarModoVoz);
+    sendBtn.addEventListener("click", handleSendButtonClick);
+    prepararWaveform();
+    textAudioAvailable = Boolean(recordBtn && navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+    if (textAudioAvailable) {
+        recordBtn.hidden = false;
+        recordBtn.addEventListener("click", alternarGravacaoTexto);
+        recordCancelBtn?.addEventListener("click", () => {
+            void cancelarAudioTextoPendente().catch(error => showToast(`Não consegui cancelar a gravação: ${error.message}`));
+        });
+        document.addEventListener("keydown", evento => {
+            if (evento.key === "Escape" && (textAudioRecorder?.state === "recording" || (pendingTextAudio && !textAudioBusy) || (textAudioBusy && !pendingTextAudio))) {
+                evento.preventDefault();
+                void cancelarAudioTextoPendente().catch(error => showToast(`Não consegui cancelar a gravação: ${error.message}`));
+            }
+        });
+    }
+
     if (voiceCancel) voiceCancel.addEventListener("click", cancelarGravacaoVoz);
     inputArea.addEventListener("input", () => {
         setSendEnabled();
@@ -1299,6 +1715,18 @@ document.addEventListener("DOMContentLoaded", () => {
     if (botaoTentarProjetos) botaoTentarProjetos.addEventListener("click", () => carregarProjetos(true));
     showView(viewAtual); // sincroniza o Cérebro Vivo com a rota inicial (chat)
     inicializarConversas();
+    window.addEventListener("pagehide", () => {
+        if (textAudioRecorder?.state === "recording" || (textAudioBusy && !pendingTextAudio)) {
+            void cancelarGravacaoTexto("Gravação interrompida ao sair da página.").catch(error => {
+                definirStatusGravacao(`Não consegui encerrar a gravação: ${error.message}`);
+            });
+        } else {
+            void liberarCapturaTexto().catch(error => {
+                definirStatusGravacao(`Não consegui liberar o microfone: ${error.message}`);
+            });
+        }
+        liberarAudiosSalvos();
+    });
 
     // Mantém os stats da tela Início atualizados (o Cérebro Vivo
     // também faz polling do grafo a cada 60s)
@@ -1542,36 +1970,51 @@ function setConversationBusy(value) {
     if (conversationNewBtn) conversationNewBtn.disabled = value || voiceTurnBusy || conversationLoading || !conversationReady;
     renderConversationList();
     setSendEnabled();
+    atualizarControlesGravacaoTexto();
+    if (!value) agendarProcessamentoAudioTextoPendente();
 }
 
 function setVoiceTurnBusy(value) {
     voiceTurnBusy = Boolean(value);
-    if (voiceResetBtn) voiceResetBtn.disabled = voiceTurnBusy;
+    if (voiceResetBtn) voiceResetBtn.disabled = voiceBusy || voiceResetting;
     renderConversationList();
     setSendEnabled();
 }
 
 async function reiniciarConversaVoz() {
-    if (voiceTurnBusy) return;
-    if (!window.confirm("Iniciar uma nova conversa por voz? A conversa atual será arquivada.")) return;
-    const estavaAtiva = Boolean(window.AILAWakeMode?.active || window.AILAWakeMode?.reconnecting);
-    if (estavaAtiva && window.AILAWakeMode?.activeTurnId != null) return;
+    if (voiceResetting || voiceBusy) return;
+    voiceResetting = true;
     if (voiceResetBtn) voiceResetBtn.disabled = true;
+    const estavaAtiva = Boolean(window.AILAWakeMode?.active || window.AILAWakeMode?.reconnecting);
+    if (voiceRecorder?.state === "recording") cancelarGravacaoVoz();
+    if (estavaAtiva) window.AILAWakeMode?.stop?.();
+    if (wakeToggle) wakeToggle.disabled = true;
+    limparReproducaoVozManual();
+    manualVoiceConversationId = null;
+    voiceConversationId = null;
+    voiceBusy = false;
+    setVoiceTurnBusy(false);
+    setEstado("ociosa", "limpar-cache-de-voz");
+    if (voiceLog) voiceLog.replaceChildren();
+    if (voiceStatus) voiceStatus.textContent = VOICE_INITIAL_STATUS;
     try {
         const data = await conversationApi("/voice/conversation/reset", { method: "POST" });
         if (!data.conversation_id || data.conversation?.modality !== "voice") throw new Error("A API não retornou a nova conversa de voz.");
         voiceConversationId = data.conversation_id;
-        manualVoiceConversationId = null;
-        if (voiceLog) voiceLog.replaceChildren();
-        if (estavaAtiva) {
-            const switched = await window.AILAWakeMode?.switchConversation?.(voiceConversationId);
-            if (!switched) showToast("A nova conversa foi criada; ligue novamente a escuta contínua.");
+        if (voiceStatus) {
+            const feedback = `Cache limpo. ${VOICE_INITIAL_STATUS}`;
+            voiceStatus.textContent = feedback;
+            clearTimeout(voiceStatusFeedbackTimer);
+            voiceStatusFeedbackTimer = window.setTimeout(() => {
+                if (voiceStatus.textContent === feedback) voiceStatus.textContent = VOICE_INITIAL_STATUS;
+            }, 4000);
         }
-        if (voiceStatus) voiceStatus.textContent = "Nova conversa por voz iniciada.";
     } catch (error) {
-        showToast(`Não foi possível iniciar nova conversa de voz: ${error.message}`);
+        if (voiceStatus) voiceStatus.textContent = `Não foi possível limpar o cache da conversa por voz: ${error.message}`;
     } finally {
-        if (voiceResetBtn) voiceResetBtn.disabled = voiceTurnBusy;
+        voiceResetting = false;
+        if (voiceResetBtn) voiceResetBtn.disabled = voiceBusy;
+        if (wakeToggle) wakeToggle.disabled = false;
     }
 }
 
@@ -1627,6 +2070,7 @@ function renderConversationList() {
 async function atualizarListaConversas({ silencioso = false, reiniciar = true } = {}) {
     if (conversationLoading) return;
     conversationLoading = true;
+    atualizarControlesGravacaoTexto();
     try {
         const offset = reiniciar ? 0 : conversationOffset;
         const data = await conversationApi(`/conversations?limit=100&offset=${offset}`);
@@ -1644,6 +2088,8 @@ async function atualizarListaConversas({ silencioso = false, reiniciar = true } 
     } finally {
         conversationLoading = false;
         renderConversationList();
+        atualizarControlesGravacaoTexto();
+        agendarProcessamentoAudioTextoPendente();
     }
 }
 
@@ -1663,6 +2109,7 @@ async function obterHistoricoCompleto(id) {
 }
 
 function desenharHistorico(messages) {
+    liberarAudiosSalvos();
     messagesContainer.replaceChildren();
     messageHistory = [];
     isWaitingForAuth = false;
@@ -1673,7 +2120,7 @@ function desenharHistorico(messages) {
         const content = payload.content;
         if (!(["user", "assistant"].includes(role)) || typeof content !== "string" || !content.trim()) continue;
         messageHistory.push(payload);
-        const bubble = addMessage(role, content, false);
+        const bubble = addMessage(role, content, false, payload.audio);
         if (role === "assistant" && content.includes("🔒") && content.includes("Responda **sim**")) {
             isWaitingForAuth = true;
             bubble.classList.add("auth-prompt");
@@ -1690,7 +2137,7 @@ async function abrirConversa(id, { silencioso = false } = {}) {
     const generation = ++conversationLoadGeneration;
     conversationLoading = true;
     renderConversationList();
-    setSendEnabled();
+    atualizarControlesGravacaoTexto();
     try {
         const result = await obterHistoricoCompleto(id);
         if (generation !== conversationLoadGeneration) return false;
@@ -1708,7 +2155,8 @@ async function abrirConversa(id, { silencioso = false } = {}) {
         if (generation === conversationLoadGeneration) {
             conversationLoading = false;
             renderConversationList();
-            setSendEnabled();
+            atualizarControlesGravacaoTexto();
+            agendarProcessamentoAudioTextoPendente();
         }
     }
 }
@@ -1717,7 +2165,7 @@ async function criarConversa({ mostrar = true } = {}) {
     if (conversationLoading) throw new Error("Aguarde a operação atual de conversas terminar.");
     conversationLoading = true;
     renderConversationList();
-    setSendEnabled();
+    atualizarControlesGravacaoTexto();
     try {
         const data = await conversationApi("/conversations", { method: "POST", body: JSON.stringify({ title: "Nova conversa" }) });
         const item = data.conversation;
@@ -1730,7 +2178,8 @@ async function criarConversa({ mostrar = true } = {}) {
     } finally {
         conversationLoading = false;
         renderConversationList();
-        setSendEnabled();
+        atualizarControlesGravacaoTexto();
+        agendarProcessamentoAudioTextoPendente();
     }
 }
 
@@ -1835,16 +2284,18 @@ if (conversationListEl) conversationListEl.addEventListener("scroll", () => {
     }
 });
 
-async function enviarMensagemComPassos(textoUsuario) {
+async function enviarMensagemComPassos(textoUsuario, audio = null) {
     const requestConversationId = selectedConversationId;
     const requestGeneration = activeChatGeneration;
+    const mensagemUsuario = { role: "user", content: textoUsuario };
+    if (audio) mensagemUsuario.audio = audio;
     const response = await fetch(`${API_BASE}/chat/stream`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${TOKEN}`
         },
-        body: JSON.stringify({ conversation_id: requestConversationId, messages: [{ role: "user", content: textoUsuario }] })
+        body: JSON.stringify({ conversation_id: requestConversationId, messages: [mensagemUsuario] })
     });
     if (!response.ok || !response.body) throw new Error(`/chat/stream respondeu ${response.status}`);
 
@@ -1959,11 +2410,13 @@ async function enviarMensagemComPassos(textoUsuario) {
         setEstado("erro", "falha-no-stream");
         addMessage("assistant", `❌ Erro: ${motivo}`, false);
     }
+    return Boolean(resposta.trim() && !erroFluxo && !erroLeitura);
 }
 
-async function sendMessage() {
-    const text = inputArea.value.trim();
-    if (!text || !conversationReady || conversationBusy || conversationLoading) return;
+async function sendMessage(options = {}) {
+    const text = (options.text ?? inputArea.value).trim();
+    const audio = options.audio || null;
+    if (!text || !conversationReady || conversationBusy || conversationLoading || (textAudioBusy && !audio)) return false;
 
     setConversationBusy(true);
     const requestGeneration = ++activeChatGeneration;
@@ -1972,65 +2425,77 @@ async function sendMessage() {
     } catch (error) {
         setConversationBusy(false);
         showToast(`Não foi possível iniciar conversa: ${error.message}`);
-        return;
+        return false;
     }
-    if (requestGeneration !== activeChatGeneration) return;
+    if (requestGeneration !== activeChatGeneration) return false;
 
     ajustarLayoutInicialChat(false);
     ajustarPosicaoGrafico("chat", false);
 
-    addMessage("user", text, false);
-    messageHistory.push({ role: "user", content: text });
-    inputArea.value = "";
-    inputArea.style.height = "auto";
+    addMessage("user", text, false, audio);
+    const mensagemUsuario = { role: "user", content: text };
+    if (audio) mensagemUsuario.audio = audio;
+    messageHistory.push(mensagemUsuario);
+    if (!audio) {
+        inputArea.value = "";
+        inputArea.style.height = "auto";
+    }
     setSendEnabled();
     setEstado("pensando", "envio-de-mensagem");
     showTyping(true);
 
+    let enviado = false;
     try {
-        await enviarMensagemComPassos(text);
+        enviado = await enviarMensagemComPassos(text, audio);
     } catch (erro) {
         if (erro.name === "AbortError") {
             document.getElementById("passos-turno")?.remove();
             showTyping(false);
             setEstado("ociosa", "turno-cancelado");
             addMessage("assistant", "Conversa cancelada.", false);
-            inputArea.focus();
+            if (!audio) inputArea.focus();
             setConversationBusy(false);
             atualizarListaConversas({ silencioso: true }).catch(() => {});
-            return;
+            return false;
         }
         console.warn("[AILA] /chat/stream indisponível, voltando para /chat:", erro);
         document.getElementById("passos-turno")?.remove();
         showTyping(true);
-        await sendMessageClassico(text, selectedConversationId, requestGeneration);
+        enviado = await sendMessageClassico(text, selectedConversationId, requestGeneration, audio);
     }
 
     if (estadoAtual === "pensando" || estadoAtual === "executando") {
         setEstado("ociosa", "fim-do-envio");
     }
-    inputArea.focus();
+    if (!audio) inputArea.focus();
     setConversationBusy(false);
     atualizarListaConversas({ silencioso: true }).catch(() => {});
+    if (audio && !enviado) {
+        if (!inputArea.value.trim()) inputArea.value = text;
+        setSendEnabled();
+    }
+    return enviado;
 }
 
 // Fallback: corpo original do chat (POST /api/chat bloqueante).
 // A mensagem do usuário já foi adicionada/historiada por sendMessage().
-async function sendMessageClassico(text, requestConversationId = selectedConversationId, requestGeneration = activeChatGeneration) {
-    if (!text) return;
+async function sendMessageClassico(text, requestConversationId = selectedConversationId, requestGeneration = activeChatGeneration, audio = null) {
+    if (!text) return false;
 
     try {
+        const mensagemUsuario = { role: "user", content: text };
+        if (audio) mensagemUsuario.audio = audio;
         const response = await fetch(`${API_BASE}/chat`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${TOKEN}`
             },
-            body: JSON.stringify({ conversation_id: requestConversationId, messages: [{ role: "user", content: text }] })
+            body: JSON.stringify({ conversation_id: requestConversationId, messages: [mensagemUsuario] })
         });
         const data = await response.json();
         if (!response.ok || !data.ok) throw new Error(data.detail || "Erro na comunicação com a AILA");
-        if (requestGeneration !== activeChatGeneration || requestConversationId !== selectedConversationId) return;
+        if (requestGeneration !== activeChatGeneration || requestConversationId !== selectedConversationId) return false;
         if (data.conversation_id && data.conversation_id !== requestConversationId) throw new Error("A resposta pertence a outra conversa.");
 
         const resposta = data.resposta || "";
@@ -2053,18 +2518,20 @@ async function sendMessageClassico(text, requestConversationId = selectedConvers
         if (!isWaitingForAuth || (isWaitingForAuth && text.toLowerCase().match(/^(sim|não|nao|s|n)$/))) {
             messageHistory.push({ role: "assistant", content: resposta });
         }
+        if (!audio) inputArea.focus();
+        return true;
 
     } catch (error) {
         showTyping(false);
         setEstado("erro", "falha-no-chat");
         addMessage("assistant", `❌ Erro: ${error.message}`, false);
         console.error("Erro no chat:", error);
+        if (!audio) inputArea.focus();
+        return false;
     }
-
-    inputArea.focus();
 }
 
-function addMessage(role, content, isAuthPrompt = false) {
+function addMessage(role, content, isAuthPrompt = false, audio = null) {
     const msgDiv = document.createElement("div");
     msgDiv.className = `message ${role}${isAuthPrompt ? " auth-prompt" : ""}`;
 
@@ -2074,9 +2541,54 @@ function addMessage(role, content, isAuthPrompt = false) {
         <div class="message-content">${formatted}</div>
     `;
 
+    if (role === "user" && audio?.file) {
+        const player = document.createElement("audio");
+        player.className = "message-audio";
+        player.controls = true;
+        player.preload = "metadata";
+        player.setAttribute("aria-label", "Áudio gravado anexado à mensagem");
+        msgDiv.querySelector(".message-content").appendChild(player);
+        carregarAudioSalvo(player, audio);
+    }
+
     messagesContainer.appendChild(msgDiv);
     scrollToBottom();
     return msgDiv;
+}
+
+async function carregarAudioSalvo(player, audio) {
+    try {
+        const response = await fetch(`${API_BASE}/chat/audio/${encodeURIComponent(audio.file)}`, {
+            headers: { Authorization: `Bearer ${TOKEN}` },
+        });
+        if (!response.ok) {
+            let detail = "";
+            try { detail = (await response.json()).detail || ""; } catch (_) {}
+            throw new Error(detail || `Erro HTTP ${response.status}`);
+        }
+        const url = URL.createObjectURL(await response.blob());
+        if (!player.isConnected) {
+            URL.revokeObjectURL(url);
+            return;
+        }
+        textAudioObjectUrls.set(player, url);
+        player.src = url;
+        player.load();
+    } catch (error) {
+        if (!player.isConnected) return;
+        const aviso = document.createElement("span");
+        aviso.className = "message-audio-error";
+        aviso.textContent = `Áudio indisponível: ${error.message}. Recarregue a conversa para tentar novamente.`;
+        player.replaceWith(aviso);
+    }
+}
+
+function liberarAudiosSalvos() {
+    textAudioObjectUrls.forEach((url, player) => {
+        player.pause();
+        URL.revokeObjectURL(url);
+    });
+    textAudioObjectUrls.clear();
 }
 
 function formatMessageHTML(content) {

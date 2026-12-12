@@ -47,5 +47,5 @@ Interface web que expõe a MESMA AILA do terminal, com chat, voz e o Cérebro Vi
 
 - A AILA pede confirmação para ações sensíveis (criar/deletar arquivos)
 - Respostas curtas e diretas por padrão
-- "CHAT TEXTO" abre o chat direto; "VOZ ON/OFF" controla se a AILA fala de volta
+- "CHAT TEXTO" abre o chat direto; "AILA" abre a tela de voz (gravação manual e escuta contínua)
 - O grafo só ativa ao visitar a rota (economiza bateria no celular)

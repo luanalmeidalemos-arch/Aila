@@ -272,6 +272,85 @@ class ConversationApiTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in archived_listing["conversations"]], [text["id"]])
         self.assertEqual(self.client.get("/api/voice/conversation", headers=self.headers).json()["conversation_id"], reset["conversation_id"])
 
+    def test_text_audio_is_transcribed_saved_and_attached_to_the_chat_message(self):
+        import api.voice as voice_module
+
+        audio_root = self.root / "voice_messages"
+        with patch.object(router_module, "AUDIO_MESSAGES_DIR", audio_root), patch.object(
+            voice_module, "transcrever_audio", return_value="palavras reconhecidas"
+        ):
+            transcription = self.client.post(
+                "/api/chat/audio/transcribe",
+                headers={
+                    **self.headers,
+                    "Content-Type": "audio/wav",
+                },
+                content=b"fake wav bytes",
+            )
+            self.assertEqual(transcription.status_code, 200)
+            uploaded = self.client.post(
+                "/api/chat/audio",
+                headers={
+                    **self.headers,
+                    "Content-Type": "audio/webm",
+                    "X-Audio-Duration-Ms": "2345",
+                },
+                content=b"original webm bytes",
+            )
+            self.assertEqual(uploaded.status_code, 200)
+            audio = {
+                **uploaded.json()["audio"],
+                "transcript": transcription.json()["transcript"],
+            }
+            self.assertEqual(audio["transcript"], "palavras reconhecidas")
+            self.assertEqual(audio["size_bytes"], len(b"original webm bytes"))
+            self.assertEqual(audio["duration_ms"], 2345)
+
+            year_month = audio["file"][:6]
+            saved_path = audio_root / year_month[:4] / year_month[4:] / audio["file"]
+            self.assertEqual(saved_path.read_bytes(), b"original webm bytes")
+            self.assertEqual(self.client.get(
+                f"/api/chat/audio/{audio['file']}", headers=self.headers
+            ).content, b"original webm bytes")
+            self.assertEqual(self.client.get(
+                f"/api/chat/audio/{audio['file']}"
+            ).status_code, 401)
+
+            streamed = self.client.post(
+                "/api/chat/stream",
+                headers=self.headers,
+                json={"messages": [{
+                    "role": "user",
+                    "content": audio["transcript"],
+                    "audio": audio,
+                }]},
+            )
+            self.assertEqual(streamed.status_code, 200)
+            events = [
+                json.loads(line[6:])
+                for line in streamed.text.splitlines()
+                if line.startswith("data: ")
+            ]
+            conversation_id = events[0]["conversation_id"]
+            user_message = next(
+                message for message in self.store.get_messages(conversation_id)
+                if message["role"] == "user"
+            )
+            self.assertEqual(user_message["audio"], audio)
+            self.assertEqual(user_message["content"], audio["transcript"])
+
+    def test_chat_audio_endpoint_rejects_unsupported_mime_and_invalid_file_keys(self):
+        unsupported = self.client.post(
+            "/api/chat/audio",
+            headers={**self.headers, "Content-Type": "audio/mpeg"},
+            content=b"audio",
+        )
+        self.assertEqual(unsupported.status_code, 415)
+        invalid_file = self.client.get(
+            "/api/chat/audio/../../secret.wav", headers=self.headers
+        )
+        self.assertIn(invalid_file.status_code, (404, 422))
+
     def test_text_conversation_id_is_rejected_for_voice(self):
         text = self.store.create_conversation("text")
         import api.voice as voice_module

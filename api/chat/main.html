@@ -154,6 +154,17 @@
     padding-top:18px;
   }
   .sidebar:not(.chat-route) .conversation-panel{display:none;}
+  .voice-panel{
+    flex:0 0 auto;
+    min-width:0;
+    border-top:1px solid var(--border);
+    padding-top:18px;
+  }
+  .sidebar:not(.voice-route) .voice-panel{display:none;}
+  .voice-panel-title{margin:0 0 12px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;}
+  .voice-panel .voice-actions{justify-content:flex-start;flex-wrap:wrap;gap:10px;}
+  .voice-panel #voice-reset{flex:1 1 100%;min-height:38px;}
+  .voice-panel button:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
   .conversation-panel-head{
     display:flex;
     flex-direction:column;
@@ -417,10 +428,23 @@
   .aila-conteudo{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:10px;width:min(460px,100%);padding:0;text-align:center;}
   .voice-actions{display:flex;align-items:center;justify-content:center;gap:12px;width:auto;}
   .voice-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;width:54px;height:54px;min-width:54px;min-height:54px;padding:0;border:1px solid rgba(140,226,240,0.24);border-radius:50%;background:transparent;color:var(--text);font:600 20px var(--font-main);cursor:pointer;transition:background .2s,border-color .2s,box-shadow .2s,transform .2s;}
+  .wake-control{display:flex;align-items:center;gap:8px;min-height:44px;}
+  .voice-toggle.wake-toggle{gap:5px;width:54px;min-width:54px;height:44px;min-height:44px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;}
+  .voice-toggle.wake-toggle:hover:not(:disabled){transform:none;background:transparent;}
+  .wake-switch-track{position:relative;display:block;width:38px;height:22px;flex:0 0 38px;border:1px solid rgba(140,226,240,.3);border-radius:999px;background:rgba(255,255,255,.07);transition:background .2s,border-color .2s;}
+  .wake-switch-knob{position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--text);box-shadow:0 1px 5px rgba(0,0,0,.4);transition:transform .2s ease;}
+  .wake-switch-led{display:block;width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#ff6262;box-shadow:0 0 8px rgba(255,98,98,.35);}
+  .wake-state-label{color:var(--text);font-size:13px;font-weight:600;letter-spacing:.02em;white-space:nowrap;}
+  .wake-toggle.escuta-ativa .wake-switch-track{border-color:rgba(79,209,165,.75);background:rgba(79,209,165,.18);}
+  .wake-toggle.escuta-ativa .wake-switch-knob{transform:translateX(16px);}
+  .wake-toggle.escuta-ativa .wake-switch-led{background:#4fd1a5;box-shadow:0 0 10px rgba(79,209,165,.65);animation:wake-led-pulse 2s ease-in-out infinite;}
+  .voice-toggle.wake-toggle:disabled{opacity:.48;cursor:not-allowed;}
+  .wake-toggle:disabled .wake-switch-led{animation:none;}
+  @keyframes wake-led-pulse{50%{opacity:.45;box-shadow:0 0 3px rgba(79,209,165,.35);}}
   .voice-button-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
   .voice-toggle:hover:not(:disabled){transform:translateY(-1px);background:rgba(255,255,255,0.045);}
   .voice-toggle.gravando{border-color:rgba(255,120,120,0.72);background:rgba(190,55,65,0.22);box-shadow:0 0 20px rgba(255,100,110,0.16);}
-  .wake-toggle.escuta-ativa{border-color:rgba(79,209,165,0.9);background:rgba(79,209,165,0.19);box-shadow:0 0 24px rgba(79,209,165,0.24);}
+  .wake-toggle.escuta-ativa{border:0;background:transparent;box-shadow:none;}
   .voice-toggle:disabled{opacity:.55;cursor:wait;}
   .voice-cancel{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;padding:0;border:1px solid rgba(255,120,120,.42);border-radius:50%;background:transparent;color:#ffd5d5;font:500 23px var(--font-main);cursor:pointer;transition:background .2s,border-color .2s;}
   .voice-cancel:hover:not(:disabled){background:rgba(190,55,65,.2);border-color:rgba(255,120,120,.75);}
@@ -436,6 +460,11 @@
   .voice-entry{padding:10px 13px;border:1px solid var(--border);border-radius:13px;background:rgba(255,255,255,.035);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere;}
   .voice-entry strong{display:block;margin-bottom:3px;color:var(--accent);font-size:11px;letter-spacing:.08em;text-transform:uppercase;}
   .voice-audio-player{width:100%;min-height:42px;}
+  .message-audio{display:block;width:min(320px,100%);min-height:42px;margin-top:10px;}
+  .message-audio-error{display:block;margin-top:8px;color:var(--muted);font-size:12px;}
+  @media (prefers-reduced-motion: reduce){
+    .wake-toggle.escuta-ativa .wake-switch-led{animation:none;}
+  }
 
   .messages{
     flex:1;
@@ -604,14 +633,16 @@
   .passos.passos-anterior{opacity:0.75;}
   @media (prefers-reduced-motion: reduce){
     .aila-estado-ponto,.passo[data-status="executando"]::before{animation:none;opacity:0.7;}
+    #record-btn.gravando{animation:none;}
     #cerebro-vivo.sem-webgl,#cerebro-vivo.sem-webgl::after{transition:none;}
     .passos,.passo,.passos-resumo::before{animation:none;transition:none;}
   }
 
   .input-container{
     display:flex;
+    flex-wrap:wrap;
     gap:10px;
-    align-items:flex-end;
+    align-items:center;
     padding:14px 24px;
     padding-bottom:calc(14px + env(safe-area-inset-bottom));
     border-top:1px solid var(--border);
@@ -619,7 +650,10 @@
     backdrop-filter:blur(8px);
   }
   #input-area{
-    flex:1;
+    flex:1 1 160px;
+    min-width:0;
+    width:100%;
+    box-sizing:border-box;
     padding:14px 18px;
     border-radius:18px;
     border:1px solid var(--border);
@@ -655,6 +689,50 @@
     box-shadow:0 0 16px rgba(79,209,165,0.3);
   }
   #send-btn:disabled{opacity:0.35;cursor:not-allowed;filter:grayscale(0.6);}
+  #send-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
+  #send-btn.enviando-audio{background:linear-gradient(135deg,rgba(255,214,102,.24),rgba(255,214,102,.11));border-color:rgba(255,214,102,.58);color:var(--warn);}
+  #send-btn.enviando-audio:hover:not(:disabled){background:linear-gradient(135deg,rgba(255,214,102,.34),rgba(255,214,102,.18));box-shadow:0 0 16px rgba(255,214,102,.22);}
+  #record-btn{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    flex:0 0 48px;
+    width:48px;
+    height:48px;
+    border:1px solid rgba(140,226,240,0.28);
+    border-radius:16px;
+    background:rgba(255,255,255,0.035);
+    color:var(--accent);
+    font:600 20px var(--font-main);
+    cursor:pointer;
+    transition:background .2s,border-color .2s,box-shadow .2s,transform .2s;
+  }
+  #record-btn:hover:not(:disabled){background:rgba(140,226,240,0.1);border-color:var(--accent);}
+  #record-btn:focus-visible,#record-cancel:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
+  #record-btn:disabled{opacity:.55;cursor:not-allowed;}
+  #record-btn.gravando{border-color:rgba(255,120,120,.8);background:rgba(190,55,65,.2);animation:record-pulse 1.2s ease-in-out infinite;}
+  #record-btn:not(:disabled):focus-visible{box-shadow:0 0 0 3px rgba(140,226,240,.18);}
+  @keyframes record-pulse{50%{box-shadow:0 0 0 6px rgba(255,100,110,.12);}}
+  .record-tools{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;min-height:44px;}
+  .record-tools[hidden],#record-btn[hidden]{display:none;}
+  .recording-waveform{display:flex;align-items:center;justify-content:space-between;gap:2px;flex:1 1 72px;min-width:72px;height:40px;overflow:hidden;}
+  .recording-waveform-bar{display:block;flex:1 1 0;min-width:1px;max-width:4px;height:4px;border-radius:999px;background:linear-gradient(180deg,var(--accent),var(--accent-strong));transition:height 60ms linear;}
+  #record-timer{min-width:40px;color:var(--text);font-variant-numeric:tabular-nums;font-size:13px;text-align:center;}
+  #record-cancel{min-width:44px;min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:14px;background:transparent;color:var(--muted);font:500 13px var(--font-main);cursor:pointer;}
+  #record-cancel:hover:not(:disabled){border-color:rgba(255,120,120,.65);color:#ffd5d5;}
+  #record-cancel:disabled{opacity:.55;cursor:wait;}
+  .record-status{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;line-height:1.4;}
+  .record-status:empty{display:none;}
+  @media (max-width:560px){
+    .input-container{gap:6px;padding:8px 10px;padding-bottom:calc(8px + env(safe-area-inset-bottom));}
+    .welcome-input{gap:6px;}
+    #input-area{flex:1 1 0;min-height:44px;padding:10px 12px;}
+    #send-btn{min-height:44px;padding:10px 12px;font-size:16px;letter-spacing:.04em;}
+    #record-btn{flex-basis:44px;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:14px;}
+    .record-tools{gap:5px;}
+    .recording-waveform{min-width:72px;}
+    #record-cancel{min-width:44px;min-height:44px;padding:7px 8px;}
+  }
 
   /* Views vazias (em breve) */
   .empty-view{
@@ -1058,6 +1136,9 @@
 
   @media (max-width: 400px){
     #send-btn{padding:13px 14px;font-size:16px;}
+    #record-btn{flex-basis:44px;width:44px;height:44px;border-radius:14px;}
+    .record-tools{gap:5px;}
+    #record-cancel{padding:7px 8px;}
     .message{max-width:95%;}
   }
 
@@ -1119,6 +1200,20 @@
       <div class="conversation-list" id="conversation-list" role="list" aria-label="Conversas"></div>
       <p class="conversation-empty" id="conversation-empty" hidden>Nenhuma conversa salva ainda.</p>
     </section>
+    <section class="voice-panel" aria-labelledby="voice-panel-title">
+      <h2 class="voice-panel-title" id="voice-panel-title">Controles de voz</h2>
+      <div class="voice-actions">
+        <div class="wake-control">
+          <button class="voice-toggle wake-toggle" id="wake-toggle" type="button" aria-pressed="false" aria-label="Ligar escuta contínua" title="Ligar escuta contínua">
+            <span class="voice-mic wake-switch-track" aria-hidden="true"><span class="wake-switch-knob"></span></span>
+            <span class="wake-switch-led" aria-hidden="true"></span>
+          </button>
+          <span class="wake-state-label" id="wake-toggle-label">Aila Off</span>
+        </div>
+        <button class="voice-cancel" id="voice-cancel" type="button" aria-label="Cancelar gravação" title="Cancelar gravação" hidden>×</button>
+        <button class="voice-reset" id="voice-reset" type="button" aria-label="Limpar cache da conversa por voz" title="Limpar cache da conversa por voz">Limpar Cache</button>
+      </div>
+    </section>
   </aside>
 
   <main class="main">
@@ -1134,14 +1229,21 @@
         <h1 class="welcome-title" id="welcome-title">Bom dia, Sr Luan. Como posso ajudá-lo?</h1>
         <div class="input-container welcome-input">
           <textarea id="input-area" placeholder="Converse com a AILA..." rows="1" aria-label="Mensagem para a AILA"></textarea>
+          <button id="record-btn" type="button" aria-label="Iniciar gravação de áudio" aria-pressed="false" title="Iniciar gravação de áudio" hidden>🎙</button>
+          <div class="record-tools" id="record-tools" hidden>
+            <div class="recording-waveform" id="recording-waveform" aria-hidden="true"></div>
+            <span id="record-timer" role="timer" aria-label="Duração da gravação">00:00</span>
+            <button id="record-cancel" type="button" aria-label="Cancelar gravação e descartar o áudio">Cancelar</button>
+          </div>
           <button id="send-btn" disabled>Enviar</button>
+          <p class="record-status" id="record-status" role="status" aria-live="polite" aria-atomic="true"></p>
         </div>
       </section>
       <div class="messages" id="messages">
       </div>
     </div>
 
-    <!-- VIEW: AILA (grafo e futuro chat de voz) -->
+    <!-- VIEW: AILA (grafo e voz) -->
     <div class="view aila-view" id="view-aila">
       <div class="aila-graph-space" id="aila-graph-space">
         <div class="aila-estado" id="aila-estado" data-estado="ociosa" role="status">
@@ -1151,18 +1253,6 @@
       </div>
       <h1 class="aila-titulo" id="aila-titulo">AILA</h1>
       <section class="aila-conteudo" aria-labelledby="aila-titulo">
-        <div class="voice-actions">
-          <button class="voice-toggle" id="voice-toggle" type="button" aria-pressed="false" aria-label="Falar" title="Falar">
-            <span class="voice-mic" aria-hidden="true">🎙</span>
-            <span class="voice-button-label" id="voice-toggle-label">Falar</span>
-          </button>
-          <button class="voice-toggle wake-toggle" id="wake-toggle" type="button" aria-pressed="false" aria-label="Ligar escuta contínua" title="Ligar escuta contínua">
-            <span class="voice-mic" aria-hidden="true">◉</span>
-            <span class="voice-button-label" id="wake-toggle-label">Escuta desligada</span>
-          </button>
-          <button class="voice-cancel" id="voice-cancel" type="button" aria-label="Cancelar gravação" title="Cancelar gravação" hidden>×</button>
-          <button class="voice-reset" id="voice-reset" type="button">Nova conversa de voz</button>
-        </div>
         <p id="voice-status" role="status" aria-live="polite">Grave uma fala ou ligue a escuta contínua: diga “AILA” e depois fale.</p>
         <div class="voice-log" id="voice-log" aria-live="polite"></div>
       </section>
@@ -1224,7 +1314,7 @@
 
 <div class="toast" id="toast"></div>
 <script src="/chat/grafo.js?v=21"></script>
-<script src="/chat/script.js?v=32"></script>
+<script src="/chat/script.js?v=33"></script>
 <script src="/chat/wake-mode.js?v=15"></script>
 </body>
 </html>

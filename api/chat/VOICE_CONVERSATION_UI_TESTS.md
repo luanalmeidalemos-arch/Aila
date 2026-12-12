@@ -14,6 +14,6 @@ O projeto não inclui executor de testes de navegador/DOM. Os testes abaixo prec
 10. Durante uma fala, trocar de conversa quando a escuta contínua estiver ociosa; confirmar que a conexão anterior fecha, eventos atrasados são descartados e a nova sessão confirma o novo ID.
 11. Cancelar gravação, interromper fala e simular falha de TTS; confirmar que áudio, estado e controles são recuperados e que mensagens não duplicam.
 12. Testar ID apagado/arquivado, autenticação inválida, falha de rede, falha ao recuperar histórico e bloqueio de autoplay; confirmar mensagem de erro e possibilidade de selecionar/criar conversa.
-13. Confirmar que o texto da resposta de voz continua oculto no painel de voz quando `MOSTRAR_TEXTO_RESPOSTA_VOZ` está desativado, mas permanece no histórico do chat.
+13. Confirmar que o texto da resposta de voz continua oculto na tela AILA quando `MOSTRAR_TEXTO_RESPOSTA_VOZ` está desativado, mas permanece no histórico do chat.
 
 Verificações automatizadas executadas: `node --check api/chat/script.js` e `node --check api/chat/wake-mode.js` (sintaxe válida); `python -m pytest tests/test_conversation_api.py tests/test_voice_streaming.py -q` (22 passaram); `git diff --check` (sem erros de whitespace). Os testes de API exercitam os contratos de ID HTTP/SSE do backend; não substituem os testes manuais da interface e do microfone.

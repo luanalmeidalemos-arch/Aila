@@ -1,12 +1,13 @@
 # api/router.py — Rotas da API AILA
 from fastapi import APIRouter, HTTPException, Depends, Request, WebSocket, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List
-import base64, datetime, os, sys, re, json, time
+import base64, datetime, os, sys, re, json, time, uuid
 import threading
 import re
 from contextvars import ContextVar
+from pathlib import Path
 from starlette.concurrency import run_in_threadpool
 from core.latencia import ColetarLatencias, Timer, log_resumo
 from core.llm_client import (
@@ -25,6 +26,18 @@ _SUPRIMIR_RESUMO_LATENCIA = ContextVar("aila_suprimir_resumo_latencia", default=
 _CHARS_RESPOSTA_LATENCIA = ContextVar("aila_chars_resposta_latencia", default=None)
 _CONVERSATION_STORE = None
 _CONVERSATION_STORE_LOCK = threading.Lock()
+AUDIO_MESSAGES_DIR = Path(__file__).resolve().parents[1] / "data" / "voice_messages"
+_AUDIO_MAX_BYTES = 25 * 1024 * 1024
+_AUDIO_MIME_EXTENSIONS = {
+    "audio/webm": "webm",
+    "audio/ogg": "ogg",
+    "audio/mp4": "mp4",
+    "audio/wav": "wav",
+}
+_AUDIO_FILE_PATTERN = re.compile(
+    r"(?P<year>\d{4})(?P<month>0[1-9]|1[0-2])-(?P<id>[0-9a-f]{32})\."
+    r"(?P<extension>webm|ogg|mp4|wav)\Z"
+)
 
 
 def _ler_instrucoes_voz() -> str:
@@ -115,9 +128,17 @@ class Comando(BaseModel):
     caminho: Optional[str] = None
     conteudo: Optional[str] = None
 
+class AudioMensagem(BaseModel):
+    file: str
+    mime: str
+    duration_ms: int
+    size_bytes: int
+    transcript: str
+
 class Mensagem(BaseModel):
     role: str
     content: str
+    audio: Optional[AudioMensagem] = None
 
 class Dispositivo(BaseModel):
     id: str
@@ -221,6 +242,58 @@ def _require_text_conversation(conversation_id: str):
         raise HTTPException(404, "Conversa não encontrada.")
 
 
+def _caminho_audio_mensagem(nome_arquivo: str) -> Path:
+    correspondencia = _AUDIO_FILE_PATTERN.fullmatch(nome_arquivo or "")
+    if correspondencia is None:
+        raise HTTPException(404, "Áudio não encontrado.")
+    partes = correspondencia.groupdict()
+    caminho = (
+        AUDIO_MESSAGES_DIR
+        / partes["year"]
+        / partes["month"]
+        / nome_arquivo
+    ).resolve()
+    raiz = AUDIO_MESSAGES_DIR.resolve()
+    if os.path.commonpath((str(raiz), str(caminho))) != str(raiz):
+        raise HTTPException(404, "Áudio não encontrado.")
+    return caminho
+
+
+def _validar_audio_mensagem(audio: Optional[AudioMensagem], texto: str) -> None:
+    if audio is None:
+        return
+    correspondencia = _AUDIO_FILE_PATTERN.fullmatch(audio.file or "")
+    if (
+        correspondencia is None
+        or audio.mime not in _AUDIO_MIME_EXTENSIONS
+        or correspondencia.group("extension") != _AUDIO_MIME_EXTENSIONS.get(audio.mime)
+        or audio.duration_ms < 0
+        or audio.duration_ms > 300_000
+        or audio.size_bytes < 1
+        or audio.size_bytes > _AUDIO_MAX_BYTES
+        or audio.transcript != texto
+    ):
+        raise HTTPException(422, "Os dados do áudio anexado são inválidos.")
+    caminho = _caminho_audio_mensagem(audio.file)
+    if not caminho.is_file() or caminho.stat().st_size != audio.size_bytes:
+        raise HTTPException(422, "O arquivo de áudio anexado não está disponível. Grave novamente.")
+
+
+def _anexar_audio_mensagem(
+    history: History,
+    primeiro_indice: int,
+    texto: str,
+    audio: Optional[AudioMensagem],
+) -> None:
+    if audio is None:
+        return
+    for mensagem in reversed(history.messages[primeiro_indice:]):
+        if mensagem.get("role") == "user" and mensagem.get("content") == texto:
+            mensagem["audio"] = audio.model_dump()
+            history.persist()
+            return
+
+
 def _atualizar_titulo_inicial(store, conversation, texto: str):
     if conversation["title"] == "Nova conversa" and conversation["message_count"] <= 1:
         return store.rename_conversation(conversation["id"], _titulo_automatico(texto))
@@ -255,6 +328,102 @@ def reiniciar_conversa_voz():
     with _AGENT_LOCK:
         conversation = get_conversation_store().reset_voice_conversation()
     return {"ok": True, "conversation_id": conversation["id"], "conversation": conversation}
+
+
+@router.post("/chat/audio/transcribe", dependencies=[Depends(_token_valido)])
+async def transcrever_audio_chat(request: Request):
+    tamanho_informado = request.headers.get("content-length")
+    try:
+        tamanho = int(tamanho_informado) if tamanho_informado else None
+    except ValueError as error:
+        raise HTTPException(400, "O tamanho do áudio informado é inválido.") from error
+    if tamanho is not None and tamanho > _AUDIO_MAX_BYTES:
+        raise HTTPException(413, "O áudio excede o limite de 25 MB.")
+
+    tipo_mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if tipo_mime not in ("audio/wav", "audio/x-wav"):
+        raise HTTPException(415, "A transcrição local exige WAV mono de 16 kHz. Tente novamente pelo controle de gravação.")
+
+    audio = await request.body()
+    if not audio:
+        raise HTTPException(400, "Nenhum áudio foi recebido.")
+    if len(audio) > _AUDIO_MAX_BYTES:
+        raise HTTPException(413, "O áudio excede o limite de 25 MB.")
+
+    try:
+        from api.voice import transcrever_audio
+        transcricao = await run_in_threadpool(transcrever_audio, audio, tipo_mime)
+    except ValueError as error:
+        raise HTTPException(422, f"Não foi possível transcrever o áudio: {error}") from error
+    except Exception as error:
+        log.error("Falha na transcrição do áudio de texto: %s", type(error).__name__)
+        raise HTTPException(502, "Falha ao transcrever o áudio. Tente novamente.") from error
+    if not transcricao or not transcricao.strip():
+        raise HTTPException(422, "Não reconheci fala nesse áudio. Tente gravar novamente.")
+
+    return {"ok": True, "transcript": transcricao.strip()}
+
+
+@router.post("/chat/audio", dependencies=[Depends(_token_valido)])
+async def salvar_audio_chat(request: Request):
+    tamanho_informado = request.headers.get("content-length")
+    try:
+        tamanho = int(tamanho_informado) if tamanho_informado else None
+    except ValueError as error:
+        raise HTTPException(400, "O tamanho do áudio informado é inválido.") from error
+    if tamanho is not None and tamanho > _AUDIO_MAX_BYTES:
+        raise HTTPException(413, "O áudio excede o limite de 25 MB.")
+
+    tipo_mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if tipo_mime == "audio/x-wav":
+        tipo_mime = "audio/wav"
+    extensao = _AUDIO_MIME_EXTENSIONS.get(tipo_mime)
+    if extensao is None:
+        raise HTTPException(415, "Formato de áudio não suportado. Grave novamente em WAV, WebM, OGG ou MP4.")
+    try:
+        duracao_ms = int(request.headers.get("x-audio-duration-ms", "0"))
+    except ValueError as error:
+        raise HTTPException(400, "A duração do áudio informada é inválida.") from error
+    if duracao_ms < 0 or duracao_ms > 300_000:
+        raise HTTPException(413, "A gravação deve ter no máximo 5 minutos.")
+
+    audio = await request.body()
+    if not audio:
+        raise HTTPException(400, "Nenhum áudio foi recebido.")
+    if len(audio) > _AUDIO_MAX_BYTES:
+        raise HTTPException(413, "O áudio excede o limite de 25 MB.")
+
+    agora = datetime.datetime.now()
+    nome_arquivo = f"{agora:%Y%m}-{uuid.uuid4().hex}.{extensao}"
+    caminho = _caminho_audio_mensagem(nome_arquivo)
+    try:
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        descritor = os.open(caminho, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(descritor, "wb") as arquivo:
+            arquivo.write(audio)
+    except OSError as error:
+        log.error("Falha ao salvar áudio de mensagem: %s", type(error).__name__)
+        raise HTTPException(500, "Não foi possível salvar o áudio gravado. Tente novamente.") from error
+
+    return {"ok": True, "audio": {
+        "file": nome_arquivo,
+        "mime": tipo_mime,
+        "duration_ms": duracao_ms,
+        "size_bytes": len(audio),
+    }}
+
+
+@router.get("/chat/audio/{nome_arquivo}", dependencies=[Depends(_token_valido)])
+def obter_audio_chat(nome_arquivo: str):
+    caminho = _caminho_audio_mensagem(nome_arquivo)
+    if not caminho.is_file():
+        raise HTTPException(404, "Áudio não encontrado.")
+    extensao = caminho.suffix.lstrip(".")
+    tipo_mime = next(
+        mime for mime, mime_extensao in _AUDIO_MIME_EXTENSIONS.items()
+        if mime_extensao == extensao
+    )
+    return FileResponse(caminho, media_type=tipo_mime, headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/conversations", dependencies=[Depends(_token_valido)])
@@ -620,17 +789,25 @@ def chat(req: RequisicaoChat, _instrucoes_adicionais: str = None, _modality: str
         ultima_msg = req.messages[-1].content if req.messages else ""
         if not ultima_msg:
             raise HTTPException(400, "Mensagem vazia")
+        mensagem_usuario = req.messages[-1]
+        _validar_audio_mensagem(mensagem_usuario.audio, ultima_msg)
         aila = get_aila()
         store = get_conversation_store()
         with turno_context("texto"):
             try:
                 with _AGENT_LOCK:
                     conversation, history = open_conversation_history(req.conversation_id, store=store, modality=_modality)
-                    resposta = aila.step(
-                        ultima_msg,
-                        instrucoes_adicionais=_instrucoes_adicionais,
-                        history=history,
-                    )
+                    primeiro_indice = len(history.messages)
+                    try:
+                        resposta = aila.step(
+                            ultima_msg,
+                            instrucoes_adicionais=_instrucoes_adicionais,
+                            history=history,
+                        )
+                    finally:
+                        _anexar_audio_mensagem(
+                            history, primeiro_indice, ultima_msg, mensagem_usuario.audio
+                        )
                     contexto_snapshot = history.contexto_para_llm()
                     acao = decidir_acao_conversa(
                         aila, resposta,
@@ -721,6 +898,8 @@ def _eventos_sse(req: RequisicaoChat, com_passos: bool):
     if not req.messages or not req.messages[-1].content.strip():
         raise HTTPException(400, "Mensagem vazia")
     ultima_msg = req.messages[-1].content
+    mensagem_usuario = req.messages[-1]
+    _validar_audio_mensagem(mensagem_usuario.audio, ultima_msg)
     aila = get_aila()
     store = get_conversation_store()
     conversation = resolve_conversation(req.conversation_id, store=store)
@@ -741,33 +920,39 @@ def _eventos_sse(req: RequisicaoChat, com_passos: bool):
                     active_conversation, history = open_conversation_history(
                         conversation["id"], store=store
                     )
+                    primeiro_indice = len(history.messages)
                     fluxo = (
                         aila.stream_step_eventos(ultima_msg, history=history) if com_passos
                         else aila.stream_step(ultima_msg, history=history)
                     )
-                    for item in fluxo:
-                        # Heartbeat: o loop e sincrono dentro de _AGENT_LOCK, entao o
-                        # ping so pode sair entre um item e outro.
-                        if time.monotonic() - ultimo_envio >= _INTERVALO_PING_SSE:
-                            yield sse({"type": "ping"})
+                    try:
+                        for item in fluxo:
+                            # Heartbeat: o loop e sincrono dentro de _AGENT_LOCK, entao o
+                            # ping so pode sair entre um item e outro.
+                            if time.monotonic() - ultimo_envio >= _INTERVALO_PING_SSE:
+                                yield sse({"type": "ping"})
+                                ultimo_envio = time.monotonic()
+                            if isinstance(item, dict):
+                                if item.get("type") == "passo" or item.get("tipo") == "passo":
+                                    item = {
+                                        **item,
+                                        "atividade": classificar_atividade(
+                                            item.get("nome", ""),
+                                            item.get("status", "executando"),
+                                        ),
+                                    }
+                                yield sse(item)
+                                ultimo_envio = time.monotonic()
+                                continue
+                            if "first_token" not in turn_state.get("_times", {}):
+                                mark_time("first_token")
+                            texto_completo.append(item)
+                            yield sse({"type": "delta", "text": item})
                             ultimo_envio = time.monotonic()
-                        if isinstance(item, dict):
-                            if item.get("type") == "passo" or item.get("tipo") == "passo":
-                                item = {
-                                    **item,
-                                    "atividade": classificar_atividade(
-                                        item.get("nome", ""),
-                                        item.get("status", "executando"),
-                                    ),
-                                }
-                            yield sse(item)
-                            ultimo_envio = time.monotonic()
-                            continue
-                        if "first_token" not in turn_state.get("_times", {}):
-                            mark_time("first_token")
-                        texto_completo.append(item)
-                        yield sse({"type": "delta", "text": item})
-                        ultimo_envio = time.monotonic()
+                    finally:
+                        _anexar_audio_mensagem(
+                            history, primeiro_indice, ultima_msg, mensagem_usuario.audio
+                        )
                     resposta = "".join(texto_completo)
                     contexto_snapshot = history.contexto_para_llm()
                     _atualizar_titulo_inicial(store, active_conversation, ultima_msg)

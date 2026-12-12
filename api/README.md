@@ -16,3 +16,8 @@ Interface web (FastAPI) e frontend da AILA.
 - Manter a estrutura FastAPI existente
 - Frontend sempre dentro da pasta chat/
 - Nunca expor credenciais em rotas ou frontend
+
+## Áudio em mensagens de texto
+- A interface converte a gravação para WAV mono de 16 kHz, formato exigido por `POST /api/chat/audio/transcribe`, e salva a gravação original por `POST /api/chat/audio` em `data/voice_messages/AAAA/MM/`.
+- O chat associa a transcrição e os metadados do áudio à mensagem já salva; `GET /api/chat/audio/{arquivo}` serve o áudio somente com autenticação.
+- Os arquivos não são removidos ao limpar o contexto de voz nem ao arquivar conversas.

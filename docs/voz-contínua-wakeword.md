@@ -10,7 +10,7 @@ Na tela **AILA**, o botão **Ligar escuta contínua** abre uma única captura no
 4. Durante o processamento e a resposta falada, o envio do microfone é pausado. Quando a fala da AILA termina, a ação `continuar` mantém a conversa aberta; `encerrar` volta a aguardar “AILA”.
 5. Na conversa ativa, a interface mostra um aviso visual após 15 s de silêncio e retorna à espera de AILA após mais 30 s. Neste primeiro estágio, esse aviso não é falado em voz alta.
 
-O botão **Gravar uma fala** mantém o fluxo anterior de push-to-talk. Os dois modos não podem capturar ao mesmo tempo. Sair da tela AILA encerra a escuta contínua; fechar a página ou desligar o botão também libera o microfone.
+O antigo botão de gravação manual do painel de voz foi removido em 11/12/2026 (código morto limpo no `api/chat/script.js`). A escuta contínua é o caminho de voz da tela **AILA**. Sair da tela AILA encerra a escuta contínua; fechar a página ou desligar o botão também libera o microfone.
 
 ## Requisitos locais
 
