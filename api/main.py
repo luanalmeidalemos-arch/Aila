@@ -1,4 +1,5 @@
 # api/main.py — Coração da API AILA
+import asyncio
 import os
 import sys
 import logging
@@ -48,8 +49,9 @@ try:
     _GLOBALS["AILA_GLOBAL"] = Agent(modo="api")
     _log.debug("AILA inicializada")
 except Exception as e:
-    _log.error("erro ao inicializar AILA: %s", type(e).__name__)
+    _log.error("erro ao inicializar AILA: %s: %s", type(e).__name__, e, exc_info=True)
     _GLOBALS["AILA_GLOBAL"] = None
+    _GLOBALS["ERRO_BOOT"] = type(e).__name__
 
 # Expõe para acesso externo (compatibilidade)
 AILA_GLOBAL = _GLOBALS["AILA_GLOBAL"]
@@ -77,6 +79,9 @@ app.add_middleware(
 # 2. Inclui as rotas (vêm do router.py)
 import router
 app.include_router(router.router)
+
+import avisos_rotas  # avisos/rotinas em todos os aparelhos (Fase 2)
+app.include_router(avisos_rotas.router)
 
 
 @app.on_event("startup")
@@ -120,6 +125,26 @@ async def iniciar_descoberta_local():
             endereco,
             _porta,
         )
+
+
+@app.on_event("startup")
+async def iniciar_agendador():
+    """Avisos/rotinas: dispara sozinho no horário (core/agendador.py)."""
+    agente = _GLOBALS["AILA_GLOBAL"]
+    if agente is None:
+        _log.warning("agendador não iniciado: AILA indisponível")
+        return
+    from core import agendador, avisos
+    app.state.agendador_task = asyncio.create_task(
+        agendador.loop(lambda rotina, info: avisos.disparar(agente, rotina, info))
+    )
+
+
+@app.on_event("shutdown")
+async def parar_agendador():
+    tarefa = getattr(app.state, "agendador_task", None)
+    if tarefa is not None:
+        tarefa.cancel()
 
 
 @app.on_event("shutdown")

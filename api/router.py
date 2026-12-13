@@ -182,6 +182,10 @@ def get_aila():
             aila = main_module._GLOBALS.get("AILA_GLOBAL")
             if aila:
                 return aila
+    _modulo_main = sys.modules.get('api.main')
+    _motivo = (getattr(_modulo_main, "_GLOBALS", None) or {}).get("ERRO_BOOT")
+    if _motivo:
+        raise HTTPException(500, f"AILA não foi inicializada (falha no boot: {_motivo}). Veja o log do servidor.")
     raise HTTPException(500, "AILA não foi inicializada. Reinicie o servidor.")
 
 def get_conversation_store():

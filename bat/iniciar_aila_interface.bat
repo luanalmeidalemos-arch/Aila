@@ -17,4 +17,4 @@ echo Pressione ENTER para iniciar...
 echo.
 pause
 
-venv\Scripts\python.exe -X utf8 -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload --reload-exclude tools/mcp_bridge.py --ws-ping-interval 20 --ws-ping-timeout 120
+venv\Scripts\python.exe -X utf8 -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --ws-ping-interval 20 --ws-ping-timeout 120

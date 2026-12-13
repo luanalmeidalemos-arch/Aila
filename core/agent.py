@@ -153,6 +153,12 @@ _TOOLS_SEM_ABERTURA = {
     "finalizar_projeto_aprovado",
     "desligar_monitores",
     "ligar_monitores",
+    "agendar_rotina",
+    "listar_rotinas",
+    "cancelar_rotina",
+    "pausar_rotina",
+    "adiar_aviso",
+    "confirmar_aviso",
 }
 
 
@@ -435,6 +441,31 @@ def _selecionar_tools(user_input: str, historico: list = None) -> list:
             "mcp_obsidian_search_simple",
             "listar_pasta",
             "ler_arquivo_sistema",
+        )
+
+    # Rotinas / avisos agendados (adicionado 12/12/2026)
+    termos_rotina = (
+        "avis", "lembr", "alarme", "rotina", "despert", "me chama", "me chame",
+        "me acorda", "me acorde", "daqui a", "todo dia", "todos os dias",
+        "a cada", "de hora em hora",
+    )
+    try:
+        from core import agendador as _agendador
+        _rot_ativas = _agendador.ha_rotinas_ativas()
+        _rot_aguardando = _agendador.ha_aguardando()
+    except Exception:
+        _rot_ativas = _rot_aguardando = False
+    if (
+        _casa(texto_lower, termos_rotina)
+        or re.search(r"\bde \d+ ?(?:h|hora|horas)? em \d+", texto_lower)
+        or _rot_aguardando
+        or (_rot_ativas and _casa(texto_lower, (
+            "par", "cancel", "paus", "adi", "desativ", "remov", "tira", "retom",
+        )))
+    ):
+        adicionar(
+            "agendar_rotina", "listar_rotinas", "cancelar_rotina",
+            "pausar_rotina", "adiar_aviso", "confirmar_aviso",
         )
 
     # Arquivos / sistema — ativa por RADICAIS de verbo + substantivo (cobre
@@ -998,7 +1029,18 @@ class Agent:
         # --- Tratamento de resposta de autorização pendente ---
         if self._get_pending_authorization(history) is not None:
             return self._processar_resposta_autorizacao(user_input, history=history)
-        
+
+        # --- Resposta a um aviso agendado ("tomei", "ok", "daqui a 10 min") ---
+        try:
+            from core import agendador
+            resposta_rotina = agendador.tratar_resposta(user_input)
+        except Exception:
+            resposta_rotina = None
+        if resposta_rotina:
+            history.add_user(user_input)
+            history.add_assistant({"role": "assistant", "content": resposta_rotina})
+            return resposta_rotina
+
         # --- Fluxo normal do chat ---
         timestamp_turno = contexto_tempo()
         turno_id = current_turn_id() if current_turn_id() != "-" else uuid.uuid4().hex[:8]
@@ -1214,6 +1256,18 @@ class Agent:
         history = history or self.history
         if self._get_pending_authorization(history) is not None:
             yield self.step(user_input, instrucoes_adicionais=instrucoes_adicionais, history=history)
+            return
+
+        # Resposta a um aviso agendado (mesma regra do step)
+        try:
+            from core import agendador
+            resposta_rotina = agendador.tratar_resposta(user_input)
+        except Exception:
+            resposta_rotina = None
+        if resposta_rotina:
+            history.add_user(user_input)
+            history.add_assistant({"role": "assistant", "content": resposta_rotina})
+            yield resposta_rotina
             return
 
         timestamp_turno = contexto_tempo()

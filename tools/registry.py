@@ -393,3 +393,12 @@ if __name__ == "__main__":
 
     resultados = []
     erros = []
+
+
+# --- rotinas (Fase 1, 12/12/2026) -------------------------------------------
+try:
+    from tools.rotinas_tools import TOOLS as _TOOLS_ROTINAS, FUNCTIONS as _FUNCS_ROTINAS
+    TOOLS.extend(_TOOLS_ROTINAS)
+    FUNCTIONS.update(_FUNCS_ROTINAS)
+except Exception as _e_rotinas:  # nunca derruba a AILA por causa das rotinas
+    print(f"[rotinas] tools não registradas: {type(_e_rotinas).__name__}: {_e_rotinas}")
