@@ -337,13 +337,13 @@ Dependências principais: `groq`, `openai`, `fastapi`/`uvicorn` (instalados via 
 .\bat\iniciar_aila.bat
 ```
 
-**Interface web em desenvolvimento** (com recarga automática):
+**Interface web** (sem recarga automática):
 
 ```powershell
 .\bat\iniciar_aila_interface.bat
 ```
 
-Esse modo ignora `tools/mcp_bridge.py` no reload: a própria AILA pode editar esse arquivo, e recarregá-lo interromperia conexões MCP e respostas de voz em andamento.
+A recarga automática foi removida do projeto: salvar um arquivo `.py` durante uma conversa reiniciava o servidor e interrompia respostas de voz em andamento. Alterações de código entram em vigor após reiniciar.
 
 **Interface web estável** (sem recarga, recomendada durante conversas por voz):
 
@@ -357,7 +357,7 @@ Nesse modo, alterações de código só entram em vigor após reiniciar o servid
 
 ```powershell
 # desenvolvimento
-.\venv\Scripts\python.exe -X utf8 -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload --reload-exclude tools/mcp_bridge.py --ws-ping-interval 20 --ws-ping-timeout 120
+.\venv\Scripts\python.exe -X utf8 -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --ws-ping-interval 20 --ws-ping-timeout 120
 
 # estabilidade
 .\venv\Scripts\python.exe -X utf8 -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --ws-ping-interval 20 --ws-ping-timeout 120
