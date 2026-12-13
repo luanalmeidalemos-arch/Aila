@@ -18,6 +18,7 @@ from groq import BadRequestError as GroqBadRequestError
 from core.sanitize_history import sanitize_messages_debug as sanitize_messages
 
 from config import GROQ_API_KEY, OPENROUTER_API_KEY, MODEL_NAME, PROVEDOR, CHAVE_API_9ROUTER, CHAVE_DEEPSEEK, CHAVE_OPENCODE
+from config import CHAVE_API_NVIDIA, MODELO_NVIDIA, NVIDIA_BASE_URL
 from core.latencia import Timer
 from core.log import get_logger, record_llm_call
 from contextlib import contextmanager
@@ -227,6 +228,15 @@ class LLMClient:
                 base_url="https://opencode.ai/zen/v1",
                 api_key=CHAVE_OPENCODE,
             )
+        elif self.provedor == "nvidia":
+            if not CHAVE_API_NVIDIA:
+                raise ValueError("CHAVE_API_NVIDIA não configurada. Defina no .env.")
+            self.client = OpenAI(
+                base_url=NVIDIA_BASE_URL,
+                api_key=CHAVE_API_NVIDIA,
+            )
+            if MODELO_NVIDIA:
+                self.model = MODELO_NVIDIA
         else:
             raise ValueError(f"Provedor desconhecido: {provedor}")
 

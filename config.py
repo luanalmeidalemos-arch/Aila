@@ -73,6 +73,11 @@ CHAVE_DEEPSEEK = os.environ.get("CHAVE_API_DEEPSEEK", "")
 # OpenCode Zen API key - definida no arquivo .env (opcional por enquanto)
 CHAVE_OPENCODE = os.environ.get("CHAVE_API_OPENCODE", "")
 
+# NVIDIA (build.nvidia.com / Nemotron) — provedor "nvidia" já ligado no llm_client; falta só a chave no .env
+CHAVE_API_NVIDIA = os.environ.get("CHAVE_API_NVIDIA", "")
+MODELO_NVIDIA = os.environ.get("NOME_MODELO_NVIDIA", "").strip()
+NVIDIA_BASE_URL = os.environ.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
+
 # Qual provedor usar: "groq" ou "openrouter"
 PROVEDOR = os.environ.get("PROVEDOR_LLM", "")
 
