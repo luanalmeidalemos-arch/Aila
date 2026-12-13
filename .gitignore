@@ -61,6 +61,8 @@ memory/history*.json
 memory/backups_history/
 memory/ultimo_sync.txt
 memory/inventario_arquivos.json
+# Estado local das rotinas de aviso (muda a cada aviso/confirmação)
+memory/rotinas.json
 data/conversations.db*
 
 # Sandbox (lixo de teste, pode conter env.txt com variáveis)
@@ -70,6 +72,7 @@ sandbox/*
 # Arquivos temporários e de sistema
 *.zip
 *.tmp
+*.url
 Thumbs.db
 desktop.ini
 .DS_Store
